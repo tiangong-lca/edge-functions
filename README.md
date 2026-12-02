@@ -105,7 +105,7 @@ Core entries:
 - `PORTAL_OPENAI_API_KEY`, `PORTAL_OPENAI_CHAT_MODEL`, optional `PORTAL_OPENAI_BASE_URL`, `PORTAL_SAGEMAKER_ENDPOINT_NAME`, `PORTAL_AWS_ACCESS_KEY_ID`, `PORTAL_AWS_SECRET_ACCESS_KEY`, and optional `PORTAL_AWS_SESSION_TOKEN` form one strict Portal-only R2 provider configuration.
 - `PORTAL_LCIA_DEPLOYMENT_SHA` and `PORTAL_HYBRID_DEPLOYMENT_SHA` independently bind each route's allowlisted security event to its exact deployed commit.
 - `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`, `SAGEMAKER_ENDPOINT_NAME`, and generic AWS credentials remain the non-Portal provider surface. Raw Hybrid rewriting requires `HYBRID_OPENAI_CHAT_MODEL` (production target `gpt-6-luna`) and explicitly uses reasoning `none`. `OPENAI_CHAT_MODEL` is separately required by translation when the caller supplies no model. Neither path has a built-in model fallback.
-- Feature-specific entries such as TIDAS storage, national-carbon cache, and `embedding_ft` timeout knobs are grouped in `supabase/.env.example`.
+- Feature-specific entries such as TIDAS storage, optional process-flow graph cache, and `embedding_ft` timeout knobs are grouped in `supabase/.env.example`.
 
 Credential contract:
 
