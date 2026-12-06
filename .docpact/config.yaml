@@ -1,7 +1,7 @@
 version: 1
 layout: repo
-lastReviewedAt: '2026-12-06'
-lastReviewedCommit: 'cf3080248cce648a900f6382ecdb8489971f5fe1'
+lastReviewedAt: '2026-12-07'
+lastReviewedCommit: 'dd108b76c968d12c8f9133f12c50a68a1b3dd8c5'
 lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
 
 # Keep deterministic governance facts here.
