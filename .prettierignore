@@ -11,6 +11,7 @@ Dockerfile*
 LICENSE
 .eslintcache
 *.lock
+pnpm-lock.yaml
 
 # Exact independently produced renderer bytes; verify manifest instead of formatting.
 supabase/functions/_shared/study/vendor/renderer/

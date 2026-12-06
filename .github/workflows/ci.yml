@@ -13,9 +13,11 @@ on:
       - supabase/functions/deno.json
       - .nvmrc
       - .tool-versions
+      - .prettierignore
       - .github/dependabot.yml
       - .github/workflows/**
       - scripts/dependency-ci-contract.test.cjs
+      - scripts/toolchain-contract.test.cjs
       - scripts/qualify-local-stack.cjs
       - scripts/stack-qualification/**
       - scripts/stack-*.test.cjs
