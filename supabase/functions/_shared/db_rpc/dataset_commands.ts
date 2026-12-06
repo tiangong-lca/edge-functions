@@ -8,6 +8,7 @@ import type {
   DatasetCommandFailure,
   DeleteRequest,
   PublishRequest,
+  SaveDraftBatchRequest,
   SaveDraftRequest,
   SubmitReviewRequest,
 } from '../commands/dataset/types.ts';
@@ -18,7 +19,17 @@ export type DatasetRpcResult = { ok: true; data: unknown } | DatasetCommandFailu
 function mapRpcError(error: { code?: string; message?: string; details?: unknown }) {
   const code = error.code ?? 'RPC_ERROR';
   const status =
-    code === '42501' ? 403 : code === 'PGRST116' ? 404 : code === 'AUTH_REQUIRED' ? 401 : 400;
+    code === '42501'
+      ? 403
+      : code === 'PGRST116'
+        ? 404
+        : code === 'AUTH_REQUIRED' || code === '28000'
+          ? 401
+          : code === '55P03'
+            ? 409
+            : code === '57014'
+              ? 504
+              : 400;
 
   return {
     ok: false as const,
@@ -115,6 +126,25 @@ export function buildDatasetSaveDraftGuardedRpcArgs(
     p_model_version: request.modelVersion ?? null,
     p_audit: audit,
     p_rule_verification: request.ruleVerification ?? null,
+  };
+}
+
+export function buildDatasetSaveDraftBatchRpcArgs(
+  request: SaveDraftBatchRequest,
+  audit: CommandAuditPayload,
+): Record<string, unknown> {
+  return {
+    p_items: request.items.map((item) => ({
+      table: item.table,
+      id: item.id,
+      version: item.version,
+      jsonOrdered: item.jsonOrdered,
+      expectedJsonOrdered: item.expectedJsonOrdered,
+      modelId: item.modelId ?? null,
+      modelVersion: item.modelVersion ?? null,
+      ruleVerification: item.ruleVerification ?? null,
+    })),
+    p_audit: audit,
   };
 }
 
@@ -219,6 +249,18 @@ export function callDatasetSaveDraftGuardedRpc(
     supabase,
     'cmd_dataset_save_draft_guarded',
     buildDatasetSaveDraftGuardedRpcArgs(request, audit),
+  );
+}
+
+export function callDatasetSaveDraftBatchRpc(
+  supabase: RpcClient,
+  request: SaveDraftBatchRequest,
+  audit: CommandAuditPayload,
+) {
+  return callDatasetRpc(
+    supabase,
+    'cmd_dataset_save_draft_batch',
+    buildDatasetSaveDraftBatchRpcArgs(request, audit),
   );
 }
 

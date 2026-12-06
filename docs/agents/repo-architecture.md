@@ -18,6 +18,7 @@ checkPaths:
   - docs/agents/repo-architecture.md
   - contracts/lca-study/**
   - .docpact/config.yaml
+  - docs/operations/**
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
@@ -36,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-11-27
-lastReviewedCommit: d437723ea13134d3945b53e37e1b28da4dbd8fcf
-lastReviewedNote: 'Edge #606 reviewed expectedScopeDigest and expectedScopeTargets forwarding plus 409 REVIEW_SCOPE_DRIFT detail preservation in app_dataset_submit_review (#548).'
+lastReviewedAt: 2026-12-06
+lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
+lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -90,6 +91,7 @@ Data Product closure intent admits allocation v3, v4 and v5 and forwards an expl
 | `supabase/config.toml` | stable | local serve and remote edge deploy config; not database schema truth |
 | `supabase/functions/deno.json` | stable | Deno config and import map used by local checks and scripted remote deploy bundling |
 | `test.example.http` | stable | checked-in smoke request collection for local and remote routes |
+| `docs/operations/batch-write-waf-and-pgmq-guidance.md` | stable | operational guidance for Cloudflare WAF false-positive scoping on authenticated `app_dataset_*` writes and `pgmq` backlog backpressure pacing |
 | `.github/PULL_REQUEST_TEMPLATE/*.md` | stable | M2 branch-specific PR note shape for feature and promote flows |
 | `.github/dependabot.yml` and `.github/workflows/ci.yml` | stable | bounded dependency discovery and the existing secretless canonical gate for dependency/selected stack qualification input PRs; detailed scope and coverage limits live in the validation guide |
 
@@ -175,7 +177,7 @@ The shared layers that matter most are:
 
 The retired review-submit Gate, coordinator, and job endpoints are not part of the deployed Edge surface. `app_worker_jobs` remains the authenticated task-center API for user-visible jobs; the operator-visible Review Admin diagnostic is read through its dedicated route rather than through generic task-center access.
 
-Process create, create-version, and save-draft commands accept `modelVersion` only alongside `modelId`, validate the `NN.NN.NNN` form, and forward it unchanged as `p_model_version`. Omission remains the database-owned legacy fallback to the Process version; Edge never infers a LifecycleModel version or substitutes the latest Model. Save-draft additionally accepts one optional `expectedJsonOrdered` object; when present Edge calls only the database-owned `cmd_dataset_save_draft_guarded` facade with the complete expected before image and the unchanged model, rule-verification and audit context, and when omitted it sends the exact legacy `cmd_dataset_save_draft` arguments. A malformed or null before image fails in the strict request schema before dispatch, and a guarded conflict or unavailable guarded RPC is never retried and never falls back to the unguarded save.
+Process create, create-version, and save-draft commands accept `modelVersion` only alongside `modelId`, validate the `NN.NN.NNN` form, and forward it unchanged as `p_model_version`. Omission remains the database-owned legacy fallback to the Process version; Edge never infers a LifecycleModel version or substitutes the latest Model. Save-draft additionally accepts one optional `expectedJsonOrdered` object; when present Edge calls only the database-owned `cmd_dataset_save_draft_guarded` facade with the complete expected before image and the unchanged model, rule-verification and audit context, and when omitted it sends the exact legacy `cmd_dataset_save_draft` arguments. A malformed or null before image fails in the strict request schema before dispatch, and a guarded conflict or unavailable guarded RPC is never retried and never falls back to the unguarded save. `app_dataset_save_draft_batch` extends this guarded owner-draft boundary to 1–25 unique `(table, id, version)` items across the six editable tables (`contacts`, `sources`, `unitgroups`, `flowproperties`, `flows`, `processes`, excluding `lifecyclemodels`) behind an 8 MiB bounded JSON body reader (`413 PAYLOAD_TOO_LARGE`), mandatory per-item `expectedJsonOrdered`, process-only `modelId`/`modelVersion` policy checks, and a single actor-scoped `api.cmd_dataset_save_draft_batch({ p_items, p_audit })` call that propagates `409 DATASET_BEFORE_CONTENT_CHANGED` with zero retry or fallback.
 
 `app_data_product_commands` is the JWT-only command boundary for Data Product scope-closure checks and result-build requests. It forwards only user scope intent to actor-bound database RPCs; the database derives snapshot, policy, certificate, and artifact-lifecycle bindings. The shared data-product repository preserves the database-owned versioned check/issues/feed projections while explicitly allowlisting the closure-check public DTO, decoding its fixed-order artifact summaries, and recursively rejecting private locator or credential fields. For downloads, the strict public request requires exactly `closure_report_xlsx` or `closure_issue_manifest`, forwards that selector to the database's two-argument actor RPC, and signs only a matching ready, unexpired descriptor. Partition selectors are not part of this public endpoint. Signed URLs are capped at 900 seconds, reserve a clock-skew/signing safety budget before artifact expiry, and use the database-provided semantic filename. Owner-visible expiry maps to a stable `410`, while unavailable, unauthorized, deleted, unready, and integrity-invalid artifacts remain one opaque `404`. Unexpected RPC/PostgREST failures and every Storage signing throw, rejection, malformed result, or SDK error collapse to fixed locator-free `502` responses. The service client may see the private bucket/path solely for the signing step and never returns either field or source error details to the browser. Task feed visibility is database-owned ACL, not a consequence of task-center category or presenter metadata.
 

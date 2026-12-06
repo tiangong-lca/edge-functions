@@ -23,9 +23,9 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-11-27
-lastReviewedCommit: d437723ea13134d3945b53e37e1b28da4dbd8fcf
-lastReviewedNote: 'Edge #606 reviewed expectedScopeDigest and expectedScopeTargets forwarding plus 409 REVIEW_SCOPE_DRIFT detail preservation in app_dataset_submit_review (#548).'
+lastReviewedAt: 2026-12-06
+lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
+lastReviewedNote: 'Edge #613 reviewed README.md alongside app_dataset_save_draft_batch and docs/operations/batch-write-waf-and-pgmq-guidance.md; setup, deploy, and auth instructions remain accurate.'
 ---
 
 # TianGong-LCA-Edge-Functions
@@ -105,7 +105,7 @@ Core entries:
 - `PORTAL_OPENAI_API_KEY`, `PORTAL_OPENAI_CHAT_MODEL`, optional `PORTAL_OPENAI_BASE_URL`, `PORTAL_SAGEMAKER_ENDPOINT_NAME`, `PORTAL_AWS_ACCESS_KEY_ID`, `PORTAL_AWS_SECRET_ACCESS_KEY`, and optional `PORTAL_AWS_SESSION_TOKEN` form one strict Portal-only R2 provider configuration.
 - `PORTAL_LCIA_DEPLOYMENT_SHA` and `PORTAL_HYBRID_DEPLOYMENT_SHA` independently bind each route's allowlisted security event to its exact deployed commit.
 - `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`, `SAGEMAKER_ENDPOINT_NAME`, and generic AWS credentials remain the non-Portal provider surface. Raw Hybrid rewriting requires `HYBRID_OPENAI_CHAT_MODEL` (production target `gpt-6-luna`) and explicitly uses reasoning `none`. `OPENAI_CHAT_MODEL` is separately required by translation when the caller supplies no model. Neither path has a built-in model fallback.
-- Feature-specific entries such as TIDAS storage, national-carbon cache, and `embedding_ft` timeout knobs are grouped in `supabase/.env.example`.
+- Feature-specific entries such as TIDAS storage, optional process-flow graph cache, and `embedding_ft` timeout knobs are grouped in `supabase/.env.example`.
 
 Credential contract:
 
