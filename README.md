@@ -23,8 +23,8 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-12-06
-lastReviewedCommit: 16932b9580625c1f7cf6e9490a6e84ee1f6e91fb
+lastReviewedAt: 2026-12-07
+lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
 lastReviewedNote: 'Edge #613 reviewed README.md alongside app_dataset_save_draft_batch and docs/operations/batch-write-waf-and-pgmq-guidance.md; setup, deploy, and auth instructions remain accurate.'
 ---
 
