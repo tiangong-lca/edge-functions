@@ -42,7 +42,7 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-06
-lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
+lastReviewedCommit: 16932b9580625c1f7cf6e9490a6e84ee1f6e91fb
 lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
 related:
   - .docpact/config.yaml
