@@ -7,6 +7,7 @@ import {
   callDatasetCreateVersionRpc,
   callDatasetDeleteRpc,
   callDatasetPublishRpc,
+  callDatasetSaveDraftBatchRpc,
   callDatasetSaveDraftGuardedRpc,
   callDatasetSaveDraftRpc,
   callDatasetSubmitReviewRpc,
@@ -18,6 +19,7 @@ import type {
   CreateVersionRequest,
   DeleteRequest,
   PublishRequest,
+  SaveDraftBatchRequest,
   SaveDraftRequest,
   SubmitReviewRequest,
 } from './types.ts';
@@ -32,6 +34,10 @@ export type DatasetCommandRepository = {
   ) => Promise<DatasetRpcResult>;
   delete: (request: DeleteRequest, audit: CommandAuditPayload) => Promise<DatasetRpcResult>;
   saveDraft: (request: SaveDraftRequest, audit: CommandAuditPayload) => Promise<DatasetRpcResult>;
+  saveDraftBatch: (
+    request: SaveDraftBatchRequest,
+    audit: CommandAuditPayload,
+  ) => Promise<DatasetRpcResult>;
   assignTeam: (request: AssignTeamRequest, audit: CommandAuditPayload) => Promise<DatasetRpcResult>;
   publish: (request: PublishRequest, audit: CommandAuditPayload) => Promise<DatasetRpcResult>;
   submitReview: (
@@ -59,6 +65,7 @@ export function createDatasetCommandRepository(supabase: RpcClient): DatasetComm
       request.expectedJsonOrdered === undefined
         ? callDatasetSaveDraftRpc(client, request, audit)
         : callDatasetSaveDraftGuardedRpc(client, request, audit),
+    saveDraftBatch: (request, audit) => callDatasetSaveDraftBatchRpc(client, request, audit),
     assignTeam: (request, audit) => callDatasetAssignTeamRpc(client, request, audit),
     publish: (request, audit) => callDatasetPublishRpc(client, request, audit),
     submitReview: (request, audit) => callDatasetSubmitReviewRpc(client, request, audit),

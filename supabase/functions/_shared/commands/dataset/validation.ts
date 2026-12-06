@@ -3,18 +3,26 @@ import { z } from 'zod';
 import type { CommandParseResult } from '../../command_runtime/command.ts';
 import {
   type AssignTeamRequest,
+  BATCH_SAVE_DRAFT_TABLES,
   type CreateRequest,
   type CreateVersionRequest,
   DATASET_TABLES,
   type DeleteRequest,
   type PublishRequest,
+  type SaveDraftBatchRequest,
   type SaveDraftRequest,
   type SubmitReviewRequest,
 } from './types.ts';
 
+export const MAX_SAVE_DRAFT_BATCH_ITEMS = 25;
+
 const versionPattern = /^\d{2}\.\d{2}\.\d{3}$/;
+const canonicalUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const datasetTableSchema = z.enum(DATASET_TABLES);
+const batchSaveDraftTableSchema = z.enum(BATCH_SAVE_DRAFT_TABLES);
 const datasetIdSchema = z.string().uuid();
+const canonicalUuidSchema = z.string().regex(canonicalUuidPattern, 'must be a canonical UUID');
+const jsonObjectSchema = z.record(z.string(), z.unknown());
 const versionSchema = z.string().regex(versionPattern, 'version must be in 00.00.000 format');
 const modelVersionSchema = z
   .string()
@@ -35,12 +43,46 @@ const datasetBaseRequestSchema = datasetIdTableSchema
 export const saveDraftRequestSchema = datasetBaseRequestSchema
   .extend({
     jsonOrdered: z.unknown(),
-    expectedJsonOrdered: z.record(z.string(), z.unknown()).optional(),
+    expectedJsonOrdered: jsonObjectSchema.optional(),
     modelId: z.string().uuid().optional(),
     modelVersion: modelVersionSchema.nullable().optional(),
     ruleVerification: z.boolean().nullable().optional(),
   })
   .strict();
+
+export const saveDraftBatchItemSchema = z
+  .object({
+    table: batchSaveDraftTableSchema,
+    id: canonicalUuidSchema,
+    version: versionSchema,
+    jsonOrdered: jsonObjectSchema,
+    expectedJsonOrdered: jsonObjectSchema,
+    modelId: canonicalUuidSchema.nullable().optional(),
+    modelVersion: modelVersionSchema.nullable().optional(),
+    ruleVerification: z.boolean().nullable().optional(),
+  })
+  .strict();
+
+export const saveDraftBatchRequestSchema = z
+  .object({
+    items: z.array(saveDraftBatchItemSchema).min(1).max(MAX_SAVE_DRAFT_BATCH_ITEMS),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.items.forEach((item, index) => {
+      const key = `${item.table}:${item.id.toLowerCase()}:${item.version}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', index],
+          message: `Duplicate dataset target (${item.table}, ${item.id}, ${item.version}) in batch`,
+        });
+      } else {
+        seen.add(key);
+      }
+    });
+  });
 
 export const createRequestSchema = datasetIdTableSchema
   .extend({
@@ -102,6 +144,20 @@ export function parseSaveDraftRequest(body: unknown): CommandParseResult<SaveDra
   const parsed = saveDraftRequestSchema.safeParse(body);
   if (!parsed.success) {
     return invalidPayload('Invalid dataset save draft payload', parsed.error);
+  }
+
+  return {
+    ok: true,
+    value: parsed.data,
+  };
+}
+
+export function parseSaveDraftBatchRequest(
+  body: unknown,
+): CommandParseResult<SaveDraftBatchRequest> {
+  const parsed = saveDraftBatchRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return invalidPayload('Invalid dataset save draft batch payload', parsed.error);
   }
 
   return {

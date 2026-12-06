@@ -10,6 +10,17 @@ export const DATASET_TABLES = [
 
 export type DatasetTable = (typeof DATASET_TABLES)[number];
 
+export const BATCH_SAVE_DRAFT_TABLES = [
+  'contacts',
+  'sources',
+  'unitgroups',
+  'flowproperties',
+  'flows',
+  'processes',
+] as const;
+
+export type BatchSaveDraftTable = (typeof BATCH_SAVE_DRAFT_TABLES)[number];
+
 export type SaveDraftRequest = {
   table: DatasetTable;
   id: string;
@@ -19,6 +30,21 @@ export type SaveDraftRequest = {
   modelId?: string;
   modelVersion?: string | null;
   ruleVerification?: boolean | null;
+};
+
+export type SaveDraftBatchItem = {
+  table: BatchSaveDraftTable;
+  id: string;
+  version: string;
+  jsonOrdered: Record<string, unknown>;
+  expectedJsonOrdered: Record<string, unknown>;
+  modelId?: string | null;
+  modelVersion?: string | null;
+  ruleVerification?: boolean | null;
+};
+
+export type SaveDraftBatchRequest = {
+  items: SaveDraftBatchItem[];
 };
 
 export type CreateRequest = {
