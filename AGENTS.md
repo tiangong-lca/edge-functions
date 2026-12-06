@@ -20,6 +20,7 @@ checkPaths:
   - README.md
   - .docpact/**/*.yaml
   - docs/agents/**
+  - docs/operations/**
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
@@ -40,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-11-27
-lastReviewedCommit: d437723ea13134d3945b53e37e1b28da4dbd8fcf
-lastReviewedNote: 'Edge #606 reviewed expectedScopeDigest and expectedScopeTargets forwarding plus 409 REVIEW_SCOPE_DRIFT detail preservation in app_dataset_submit_review (#548).'
+lastReviewedAt: 2026-12-06
+lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
+lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
