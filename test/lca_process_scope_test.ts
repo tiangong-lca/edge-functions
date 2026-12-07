@@ -1,10 +1,13 @@
 import { assertEquals } from 'jsr:@std/assert';
 
 import {
+  fetchProcessScopeLookup,
   hasClientSuppliedSnapshotRoots,
   matchesProcessDataScope,
   normalizeSingleProcessDemand,
   numericalStateRejectionReason,
+  PROCESS_SCOPE_LOOKUP_CHUNK_SIZE,
+  PROCESS_SCOPE_LOOKUP_PAGE_SIZE,
   processScopeLookupKey,
   requestRootFromSingleProcessDemand,
   validateProcessEntriesInDataScope,
@@ -277,6 +280,12 @@ Deno.test(
           in(column: string, values: unknown[]) {
             assertEquals(column, 'id');
             assertEquals(values, [root.process_id]);
+            return this;
+          },
+          order(_column: string, _opts: { ascending: boolean }) {
+            return this;
+          },
+          range(_from: number, _to: number) {
             return Promise.resolve({ data: row ? [row] : [], error: null });
           },
         };
@@ -362,5 +371,173 @@ Deno.test(
         },
       },
     );
+  },
+);
+
+Deno.test(
+  'fetchProcessScopeLookup chunks UUIDs to safe GET sizes and paginates past PostgREST 1000-row caps',
+  async () => {
+    const requestedChunks: number[] = [];
+    const requestedRanges: Array<[number, number]> = [];
+    const recordedOrders: Array<[string, boolean]> = [];
+
+    // 1. Chunking: 125 distinct UUIDs split into [50, 50, 25].
+    const distinctEntries = Array.from({ length: 125 }, (_, i) => ({
+      process_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      process_version: '01.00.000',
+    }));
+
+    const chunkingClient = {
+      schema(schema: string) {
+        assertEquals(schema, 'public');
+        return this;
+      },
+      from(table: string) {
+        assertEquals(table, 'processes');
+        let currentChunk: string[] = [];
+        const chain = {
+          select() {
+            return chain;
+          },
+          in(column: string, values: string[]) {
+            assertEquals(column, 'id');
+            currentChunk = values;
+            return chain;
+          },
+          order(column: string, opts: { ascending: boolean }) {
+            recordedOrders.push([column, opts.ascending]);
+            return chain;
+          },
+          range(from: number, to: number) {
+            requestedChunks.push(currentChunk.length);
+            requestedRanges.push([from, to]);
+            return Promise.resolve({
+              data: currentChunk.map((id) => ({
+                id,
+                version: '01.00.000',
+                state_code: 100,
+                user_id: 'user-1',
+                team_id: null,
+                review_id: null,
+              })),
+              error: null,
+            });
+          },
+        };
+        return chain;
+      },
+    };
+
+    const chunkedResult = await fetchProcessScopeLookup(distinctEntries, chunkingClient as never);
+    assertEquals(chunkedResult.ok, true);
+    assertEquals(PROCESS_SCOPE_LOOKUP_CHUNK_SIZE, 50);
+    assertEquals(requestedChunks, [50, 50, 25]);
+    assertEquals(requestedRanges, [
+      [0, PROCESS_SCOPE_LOOKUP_PAGE_SIZE - 1],
+      [0, PROCESS_SCOPE_LOOKUP_PAGE_SIZE - 1],
+      [0, PROCESS_SCOPE_LOOKUP_PAGE_SIZE - 1],
+    ]);
+    assertEquals(recordedOrders.slice(0, 2), [
+      ['id', true],
+      ['version', true],
+    ]);
+    if (chunkedResult.ok) {
+      assertEquals(chunkedResult.data.size, 125);
+    }
+
+    // 2. Pagination: 1,005 version rows for one chunk must paginate across range(0,999) and range(1000,1999).
+    const multiVersionId = '11111111-1111-4111-8111-111111111111';
+    const allRows = Array.from({ length: PROCESS_SCOPE_LOOKUP_PAGE_SIZE + 5 }, (_, i) => ({
+      id: multiVersionId,
+      version: `01.${String(Math.floor(i / 1000)).padStart(2, '0')}.${String(i % 1000).padStart(3, '0')}`,
+      state_code: 100,
+      user_id: 'user-1',
+      team_id: null,
+      review_id: null,
+    }));
+    const pageRanges: Array<[number, number]> = [];
+
+    const pagingClient = {
+      schema() {
+        return this;
+      },
+      from() {
+        const chain = {
+          select() {
+            return chain;
+          },
+          in() {
+            return chain;
+          },
+          order() {
+            return chain;
+          },
+          range(from: number, to: number) {
+            pageRanges.push([from, to]);
+            return Promise.resolve({
+              data: allRows.slice(from, to + 1),
+              error: null,
+            });
+          },
+        };
+        return chain;
+      },
+    };
+
+    const pagedResult = await fetchProcessScopeLookup(
+      [{ process_id: multiVersionId, process_version: '01.01.004' }],
+      pagingClient as never,
+    );
+    assertEquals(pagedResult.ok, true);
+    assertEquals(pageRanges, [
+      [0, PROCESS_SCOPE_LOOKUP_PAGE_SIZE - 1],
+      [PROCESS_SCOPE_LOOKUP_PAGE_SIZE, PROCESS_SCOPE_LOOKUP_PAGE_SIZE * 2 - 1],
+    ]);
+    if (pagedResult.ok) {
+      assertEquals(pagedResult.data.size, PROCESS_SCOPE_LOOKUP_PAGE_SIZE + 5);
+      assertEquals(
+        pagedResult.data.get(processScopeLookupKey(multiVersionId, '01.01.004'))?.state_code,
+        100,
+      );
+    }
+
+    // 3. Failure on second page must fail closed rather than returning truncated rows.
+    const failingSecondPageClient = {
+      schema() {
+        return this;
+      },
+      from() {
+        const chain = {
+          select() {
+            return chain;
+          },
+          in() {
+            return chain;
+          },
+          order() {
+            return chain;
+          },
+          range(from: number, to: number) {
+            if (from > 0) {
+              return Promise.resolve({
+                data: null,
+                error: { code: '57014', message: 'statement timeout' },
+              });
+            }
+            return Promise.resolve({
+              data: allRows.slice(from, to + 1),
+              error: null,
+            });
+          },
+        };
+        return chain;
+      },
+    };
+
+    const failedPageResult = await fetchProcessScopeLookup(
+      [{ process_id: multiVersionId, process_version: '01.01.004' }],
+      failingSecondPageClient as never,
+    );
+    assertEquals(failedPageResult, { ok: false, error: 'process_scope_lookup_failed' });
   },
 );

@@ -39,7 +39,7 @@ checkPaths:
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-07
 lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
-lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
+lastReviewedNote: 'Edge #622 hardened embedding_ft/embedding_ft_local, removed retired antchain_* functions, added deploy-function.cjs blocks for local-only/retired slugs, removed unused process metadata reads and bounded POST bodies in data_product_results, unified fail-closed LCA snapshot freshness checks, and chunked/paginated fetchProcessScopeLookup.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -153,7 +153,7 @@ Non-JWT bearer values are sent only to Supabase claims verification and known in
 
 ## Current Function Families
 
-`data_product_results` adds the opt-in `processes_one_impact_exact` public reader for 1–100 unique Process ID/version references and one explicit impact UUID. It resolves the current public package once and returns ordered `{id, version, status, value, unit}` rows. Exact mode never selects a different impact; absent revisions/categories/cells return `missing` with null value, while finite zero and negative results remain `available`. Inconsistent snapshot/query bindings fail with `published_lcia_projection_invalid`. The legacy selected/ranked/all-impact projections retain their existing contracts. Deploy this additive reader before the Published Processes consumer release; it does not enqueue Solver work.
+`data_product_results` adds the opt-in `processes_one_impact_exact` public reader for 1–100 unique Process ID/version references and one explicit impact UUID. It resolves the current public package once, caps anonymous POST bodies at 256 KiB (`readBoundedJsonBody`), skips unused process metadata queries (and skips `fetchPreviewMetadata` whenever no impact refs are needed), and returns ordered `{id, version, status, value, unit}` rows. Exact mode never selects a different impact; absent revisions/categories/cells return `missing` with null value, while finite zero and negative results remain `available`. Inconsistent snapshot/query bindings fail with `published_lcia_projection_invalid`. The legacy selected/ranked/all-impact projections retain their existing contracts. Deploy this additive reader before the Published Processes consumer release; it does not enqueue Solver work.
 
 ### Command-style app and admin endpoints
 
@@ -260,7 +260,7 @@ All seven Hybrid endpoints are thin route configurations over one shared handler
 
 The queue message `schema` identifies the source table and remains `public` for every supported job. It is independent of the reviewed function target schema: seven normal input helpers are in `api`, while the two guarded derivative helpers remain in `private`. The SQL builder quotes each function schema/name and source table schema/name separately; schema relocation never authorizes a request-supplied target or a public compatibility alias.
 
-Each `embedding_ft` Edge isolate processes one request batch sequentially, so its Postgres.js client is intentionally capped at one connection, closes after 20 idle seconds, and has a 300-second maximum lifetime. The `embedding-ft-edge` application name makes aggregate connection evidence auditable without exposing row identities. A wider default pool or an unbounded idle lifetime can multiply retained connections across isolates and must not be used to accelerate database-owned queue backfill.
+Each `embedding_ft` Edge isolate processes one `SERVICE_API_KEY`-authenticated batch (`1..50` jobs) sequentially, so its Postgres.js client is intentionally capped at one connection, closes after 20 idle seconds, and has a 300-second maximum lifetime; each request registers a reject-on-`beforeunload` watcher and removes the listener in `finally`. The `embedding-ft-edge` application name makes aggregate connection evidence auditable without exposing row identities. A wider default pool or an unbounded idle lifetime can multiply retained connections across isolates and must not be used to accelerate database-owned queue backfill. `embedding_ft_local` fails closed outside explicit loopback local runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) and enforces `SERVICE_API_KEY` plus the same allowlisted job/SQL contract; retired `antchain_*` functions are removed from `supabase/functions/`, and `scripts/deploy-function.cjs` blocks `portal_r0_hmac_verify_v1`, `embedding_ft_local`, and `antchain_*`.
 
 Flow, Process and LifecycleModel extraction reads the current ordered body and PostgreSQL row version in one PostgREST query. Both the queue worker and the three compatibility Webhooks apply deterministic output to the exact ID, dataset version and observed `xmin`. A concurrent edit or metadata update causes a fresh read; sustained contention leaves a queue delivery available for its existing retry policy. The Webhooks use only the event identity. The worker acknowledges only its claimed message IDs and counts actual removals.
 

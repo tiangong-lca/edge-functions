@@ -2357,3 +2357,49 @@ Deno.test(
     assertEquals(requests.length, 1);
   },
 );
+
+Deno.test(
+  'fetchPreviewMetadata chunks large process metadata lookups into bounded GET queries',
+  async () => {
+    const chunkSizes: number[] = [];
+    const client = createClient('https://metadata.example.invalid', 'fixture-key', {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: (input) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          const idParam = url.searchParams.get('id') ?? '';
+          const match = idParam.match(/^in\.\((.*)\)$/);
+          const ids = match && match[1] ? match[1].split(',') : [];
+          chunkSizes.push(ids.length);
+          return Promise.resolve(
+            new Response(
+              JSON.stringify(
+                ids.map((id) => ({
+                  id,
+                  version: '01.00.000',
+                  json_ordered: {
+                    processDataSet: {
+                      processInformation: {
+                        dataSetInformation: { name: { baseName: `Process ${id}` } },
+                      },
+                    },
+                  },
+                })),
+              ),
+              { headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        },
+      },
+    });
+    const repo = createDataProductCommandRepository(client, client);
+    const processes = Array.from({ length: 120 }, (_, i) => ({
+      processId: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      processVersion: '01.00.000',
+    }));
+    const result = await repo.fetchPreviewMetadata({ processes, impactCategoryIds: [] });
+    assert(result.ok);
+    assertEquals(chunkSizes, [50, 50, 20]);
+    assertEquals(result.data.processes.length, 120);
+  },
+);

@@ -41,6 +41,14 @@ Deno.test('every LCA read path wires the shared evidence gate into both branches
       text.includes('const latest = candidates.data[0]'),
       `${path} must not bypass the gated fallback resolver`,
     );
+    assert(
+      text.includes('checkSnapshotFreshness(supabaseClient, row.createdAt, processFilter)'),
+      `${path} must use the shared fail-closed snapshot freshness check`,
+    );
+    assertFalse(
+      text.includes('async function isSnapshotFresh('),
+      `${path} must not retain a local error-swallowing freshness check`,
+    );
   }
 });
 

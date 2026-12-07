@@ -214,6 +214,9 @@ export function matchesProcessDataScope(
   }
 }
 
+export const PROCESS_SCOPE_LOOKUP_CHUNK_SIZE = 50;
+export const PROCESS_SCOPE_LOOKUP_PAGE_SIZE = 1000;
+
 export async function fetchProcessScopeLookup(
   entries: ProcessScopeEntry[],
   client?: SupabaseClient,
@@ -225,58 +228,68 @@ export async function fetchProcessScopeLookup(
 
   const supabaseClient = client ?? (await import('./supabase_client.ts')).supabaseClient;
   const lookup = new Map<string, ProcessScopeMeta>();
-  const chunkSize = 500;
 
-  for (let index = 0; index < uniqueIds.length; index += chunkSize) {
-    const chunk = uniqueIds.slice(index, index + chunkSize);
-    const { data, error } = await supabaseClient
-      .schema('public')
-      .from('processes')
-      .select('id,version,state_code,user_id,team_id,review_id')
-      .in('id', chunk);
+  for (let index = 0; index < uniqueIds.length; index += PROCESS_SCOPE_LOOKUP_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(index, index + PROCESS_SCOPE_LOOKUP_CHUNK_SIZE);
 
-    if (error) {
-      console.error('fetch process scope metadata failed', {
-        error: error.message,
-        code: error.code,
-      });
-      return { ok: false, error: 'process_scope_lookup_failed' };
-    }
+    for (let offset = 0; ; offset += PROCESS_SCOPE_LOOKUP_PAGE_SIZE) {
+      const { data, error } = await supabaseClient
+        .schema('public')
+        .from('processes')
+        .select('id,version,state_code,user_id,team_id,review_id')
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .order('version', { ascending: true })
+        .range(offset, offset + PROCESS_SCOPE_LOOKUP_PAGE_SIZE - 1);
 
-    for (const row of data ?? []) {
-      const processId = String((row as { id?: unknown }).id ?? '').trim();
-      const processVersion = String((row as { version?: unknown }).version ?? '').trim();
-      if (!processId || !processVersion) {
-        continue;
+      if (error) {
+        console.error('fetch process scope metadata failed', {
+          error: error.message,
+          code: error.code,
+        });
+        return { ok: false, error: 'process_scope_lookup_failed' };
       }
 
-      const stateCodeRaw = (row as { state_code?: unknown }).state_code;
-      const stateCodeCandidate =
-        typeof stateCodeRaw === 'number'
-          ? stateCodeRaw
-          : typeof stateCodeRaw === 'string' && stateCodeRaw.trim().length > 0
-            ? Number(stateCodeRaw)
-            : Number.NaN;
-      const stateCode = Number.isInteger(stateCodeCandidate) ? stateCodeCandidate : null;
-      const userId =
-        typeof (row as { user_id?: unknown }).user_id === 'string'
-          ? String((row as { user_id?: unknown }).user_id).trim() || null
-          : null;
-      const teamId =
-        typeof (row as { team_id?: unknown }).team_id === 'string'
-          ? String((row as { team_id?: unknown }).team_id).trim() || null
-          : null;
-      const reviewId =
-        typeof (row as { review_id?: unknown }).review_id === 'string'
-          ? String((row as { review_id?: unknown }).review_id).trim() || null
-          : null;
+      const rows = data ?? [];
+      for (const row of rows) {
+        const processId = String((row as { id?: unknown }).id ?? '').trim();
+        const processVersion = String((row as { version?: unknown }).version ?? '').trim();
+        if (!processId || !processVersion) {
+          continue;
+        }
 
-      lookup.set(processScopeLookupKey(processId, processVersion), {
-        state_code: stateCode,
-        user_id: userId,
-        team_id: teamId,
-        review_id: reviewId,
-      });
+        const stateCodeRaw = (row as { state_code?: unknown }).state_code;
+        const stateCodeCandidate =
+          typeof stateCodeRaw === 'number'
+            ? stateCodeRaw
+            : typeof stateCodeRaw === 'string' && stateCodeRaw.trim().length > 0
+              ? Number(stateCodeRaw)
+              : Number.NaN;
+        const stateCode = Number.isInteger(stateCodeCandidate) ? stateCodeCandidate : null;
+        const userId =
+          typeof (row as { user_id?: unknown }).user_id === 'string'
+            ? String((row as { user_id?: unknown }).user_id).trim() || null
+            : null;
+        const teamId =
+          typeof (row as { team_id?: unknown }).team_id === 'string'
+            ? String((row as { team_id?: unknown }).team_id).trim() || null
+            : null;
+        const reviewId =
+          typeof (row as { review_id?: unknown }).review_id === 'string'
+            ? String((row as { review_id?: unknown }).review_id).trim() || null
+            : null;
+
+        lookup.set(processScopeLookupKey(processId, processVersion), {
+          state_code: stateCode,
+          user_id: userId,
+          team_id: teamId,
+          review_id: reviewId,
+        });
+      }
+
+      if (rows.length < PROCESS_SCOPE_LOOKUP_PAGE_SIZE) {
+        break;
+      }
     }
   }
 

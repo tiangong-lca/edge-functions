@@ -83,10 +83,24 @@ test('ordinary deploy keeps explicit targets, import map and JWT policy without 
       })),
     ),
   );
-  for (const argv of [['dev', 'portal_r0_hmac_verify_v1'], ['other', 'synthetic_one'], ['dev']]) {
+  for (const argv of [
+    ['dev', 'portal_r0_hmac_verify_v1'],
+    ['dev', 'embedding_ft_local'],
+    ['main', 'embedding_ft_local'],
+    ['dev', 'synthetic_one', 'embedding_ft_local'],
+    ['dev', 'antchain_sign_request'],
+    ['main', 'antchain_request_process_data'],
+    ['main', 'synthetic_one', 'antchain_sign_request'],
+    ['other', 'synthetic_one'],
+    ['dev'],
+  ]) {
     assert.equal(deploy({ argv, environment, spawnSyncImpl }), 1);
     assert.equal(calls.length, 4);
   }
+  const antchainDirs = fs
+    .readdirSync(path.join(root, 'supabase', 'functions'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('antchain_'));
+  assert.deepEqual(antchainDirs, []);
 });
 
 test('an unavailable or failing explicit deploy mock cannot fall back to a real client', () => {

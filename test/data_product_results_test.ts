@@ -5,6 +5,7 @@ import {
   createPublishedResultsRepository,
   dataProductPublishedResultsRequestSchema,
   impactCategoryIdsForRequest,
+  MAX_DATA_PRODUCT_RESULTS_REQUEST_BYTES,
 } from '../supabase/functions/data_product_results/index.ts';
 
 const TEST_PROCESS_ID = '11111111-1111-4111-8111-111111111111';
@@ -426,5 +427,158 @@ Deno.test(
       assertEquals(failure.code, 'published_lcia_projection_invalid');
       assertEquals(failure.status, 502);
     }
+  },
+);
+
+Deno.test(
+  'data_product_results never fetches unused process metadata and skips preview metadata when impact refs are absent',
+  async () => {
+    const impactId = '6209b35f-9447-40b5-b68c-a1099e3674a0';
+    const snapshotId = '44444444-4444-4444-8444-444444444444';
+    const metadataRequests: Array<{
+      processes: unknown[];
+      impactCategoryIds: string[];
+      impactRefs?: unknown[];
+    }> = [];
+
+    const buildRepo = (withImpactVersion: boolean) => {
+      const index = {
+        version: 1,
+        snapshot_id: snapshotId,
+        process_count: 1,
+        impact_count: 1,
+        process_map: [
+          { process_id: TEST_PROCESS_ID, process_version: '01.00.000', process_index: 0 },
+        ],
+        impact_map: [
+          {
+            impact_id: impactId,
+            ...(withImpactVersion ? { impact_version: '01.00.000' } : {}),
+            impact_index: 0,
+            impact_name: 'Climate change',
+            unit: 'kg CO2 Equivalents',
+          },
+        ],
+      };
+      const query = {
+        version: 1,
+        format: 'all-unit-query:v1',
+        snapshot_id: snapshotId,
+        process_count: 1,
+        impact_count: 1,
+        h_matrix: [[12.5]],
+      };
+
+      return createPublishedResultsRepository(
+        {
+          rpc: () =>
+            Promise.resolve({
+              error: null,
+              data: {
+                ok: true,
+                data: {
+                  publication: { id: 'publication-a', package_id: 'package-a' },
+                  package: {
+                    id: 'package-a',
+                    snapshot_id: snapshotId,
+                    query_artifact_ref: { artifactUrl: 'query-artifact' },
+                  },
+                },
+              },
+            }),
+        } as never,
+        {
+          fetchSnapshotArtifactUrl: () =>
+            Promise.resolve({
+              ok: true,
+              data: { artifactUrl: 'https://example.invalid/snapshot.npz' },
+            }),
+          fetchJsonArtifact: (url: string) =>
+            Promise.resolve({ ok: true, data: url === 'query-artifact' ? query : index }),
+          fetchPreviewMetadata: (req: {
+            processes: unknown[];
+            impactCategoryIds: string[];
+            impactRefs?: unknown[];
+          }) => {
+            metadataRequests.push(req);
+            return Promise.resolve({ ok: true, data: { processes: [], impacts: [] } });
+          },
+        } as never,
+      );
+    };
+
+    const manyProcesses = Array.from({ length: 500 }, (_, i) => ({
+      id: TEST_PROCESS_ID,
+      version: `01.00.${String(i).padStart(3, '0')}`,
+    }));
+
+    // Without impact_version, fetchPreviewMetadata is skipped altogether.
+    const repoNoImpactVersion = buildRepo(false);
+    const noVersionResult = await repoNoImpactVersion.queryCurrentPublicResults({
+      mode: 'processes_one_impact',
+      impactCategoryId: impactId,
+      processes: manyProcesses,
+    });
+    assertEquals(noVersionResult.ok, true);
+    assertEquals(metadataRequests.length, 0);
+
+    // All-impact read without impactCategoryId also skips fetchPreviewMetadata.
+    const repoWithImpactVersion = buildRepo(true);
+    const allImpactsResult = await repoWithImpactVersion.queryCurrentPublicResults({
+      mode: 'process_all_impacts',
+      processId: TEST_PROCESS_ID,
+      processVersion: '01.00.000',
+    });
+    assertEquals(allImpactsResult.ok, true);
+    assertEquals(metadataRequests.length, 0);
+
+    // With impact_version present, processes array is still empty so no process JSONB is fetched.
+    const batchResult = await repoWithImpactVersion.queryCurrentPublicResults({
+      mode: 'processes_one_impact',
+      impactCategoryId: impactId,
+      processes: manyProcesses,
+    });
+    assertEquals(batchResult.ok, true);
+    assertEquals(metadataRequests, [
+      {
+        processes: [],
+        impactCategoryIds: [impactId],
+        impactRefs: [{ impactCategoryId: impactId, impactVersion: '01.00.000' }],
+      },
+    ]);
+  },
+);
+
+Deno.test(
+  'data_product_results rejects oversized anonymous POST payloads with 413 before lookup',
+  async () => {
+    let called = false;
+    const handler = createDataProductResultsHandler({
+      repository: {
+        queryCurrentPublicResults: () => {
+          called = true;
+          return Promise.resolve({ ok: true, data: {} });
+        },
+      },
+    });
+
+    const oversizedBody = JSON.stringify({
+      mode: 'process_all_impacts',
+      processId: TEST_PROCESS_ID,
+      processVersion: '01.00.000',
+      impactCategoryId: 'x'.repeat(MAX_DATA_PRODUCT_RESULTS_REQUEST_BYTES + 1),
+    });
+
+    const response = await handler(
+      new Request('http://localhost/functions/v1/data_product_results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: oversizedBody,
+      }),
+    );
+
+    assertEquals(response.status, 413);
+    assertEquals((await response.json()).code, 'PAYLOAD_TOO_LARGE');
+    assertEquals(called, false);
   },
 );

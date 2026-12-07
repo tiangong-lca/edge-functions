@@ -1000,6 +1000,8 @@ async function fetchPreviewMetadata(
   };
 }
 
+const PROCESS_METADATA_CHUNK_SIZE = 50;
+
 async function fetchProcessMetadata(
   supabase: SupabaseClient,
   processRefs: Array<{ processId: string; processVersion: string }>,
@@ -1013,47 +1015,48 @@ async function fetchProcessMetadata(
       details?: unknown;
     }
 > {
-  const processIds = uniqueStrings(processRefs.map((process) => process.processId));
-  const processVersions = uniqueStrings(processRefs.map((process) => process.processVersion));
-  const wantedKeys = new Set(
-    processRefs.map((process) => processLookupKey(process.processId, process.processVersion)),
-  );
-  const { data, error } = await supabase
-    .schema('public')
-    .from('processes')
-    .select('id,version,json,json_ordered')
-    .in('id', processIds)
-    .in('version', processVersions);
+  const byKey = new Map<string, LciaResultPackageProcessMetadata>();
 
-  if (error) {
-    return {
-      ok: false,
-      code: 'preview_process_metadata_lookup_failed',
-      status: 500,
-      message: 'Failed to read process metadata for package preview',
-      details: error.message,
-    };
+  for (let offset = 0; offset < processRefs.length; offset += PROCESS_METADATA_CHUNK_SIZE) {
+    const chunk = processRefs.slice(offset, offset + PROCESS_METADATA_CHUNK_SIZE);
+    const processIds = uniqueStrings(chunk.map((process) => process.processId));
+    const processVersions = uniqueStrings(chunk.map((process) => process.processVersion));
+    const wantedKeys = new Set(
+      chunk.map((process) => processLookupKey(process.processId, process.processVersion)),
+    );
+    const { data, error } = await supabase
+      .schema('public')
+      .from('processes')
+      .select('id,version,json,json_ordered')
+      .in('id', processIds)
+      .in('version', processVersions);
+
+    if (error) {
+      return {
+        ok: false,
+        code: 'preview_process_metadata_lookup_failed',
+        status: 500,
+        message: 'Failed to read process metadata for package preview',
+        details: error.message,
+      };
+    }
+
+    for (const row of data ?? []) {
+      const record = (isRecord(row) ? row : {}) as Record<string, unknown>;
+      const processId = stringValue(record.id);
+      const processVersion = stringValue(record.version);
+      const key = processId && processVersion ? processLookupKey(processId, processVersion) : '';
+      if (!processId || !processVersion || !wantedKeys.has(key) || byKey.has(key)) {
+        continue;
+      }
+      const processName = processNameFromDocument(record.json_ordered ?? record.json) ?? processId;
+      byKey.set(key, { processId, processVersion, processName });
+    }
   }
 
   return {
     ok: true,
-    data: (data ?? [])
-      .map((row) => {
-        const record = (isRecord(row) ? row : {}) as Record<string, unknown>;
-        const processId = stringValue(record.id);
-        const processVersion = stringValue(record.version);
-        if (
-          !processId ||
-          !processVersion ||
-          !wantedKeys.has(processLookupKey(processId, processVersion))
-        ) {
-          return null;
-        }
-        const processName =
-          processNameFromDocument(record.json_ordered ?? record.json) ?? processId;
-        return { processId, processVersion, processName };
-      })
-      .filter((metadata): metadata is LciaResultPackageProcessMetadata => Boolean(metadata)),
+    data: Array.from(byKey.values()),
   };
 }
 

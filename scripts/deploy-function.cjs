@@ -6,6 +6,8 @@ const { spawnSync } = require('node:child_process');
 
 const validTargets = new Set(['dev', 'main']);
 const disposableR0Function = 'portal_r0_hmac_verify_v1';
+const localOnlyFunctions = new Set(['embedding_ft_local']);
+const disabledFunctionPrefixes = ['antchain_'];
 
 function main(options = {}) {
   const [target, ...functionNames] = options.argv ?? process.argv.slice(2);
@@ -20,6 +22,24 @@ function main(options = {}) {
 
   if (functionNames.includes(disposableR0Function)) {
     console.error('Disposable Portal R0 can only use the dedicated Preview/test deploy guard.');
+    return 1;
+  }
+
+  const blockedLocalOnly = functionNames.filter((name) => localOnlyFunctions.has(name));
+  if (blockedLocalOnly.length > 0) {
+    console.error(
+      `Local-only functions cannot be deployed remotely: ${blockedLocalOnly.join(', ')}.`,
+    );
+    return 1;
+  }
+
+  const blockedDisabled = functionNames.filter((name) =>
+    disabledFunctionPrefixes.some((prefix) => name.startsWith(prefix)),
+  );
+  if (blockedDisabled.length > 0) {
+    console.error(
+      `Retired/disabled functions cannot be deployed remotely: ${blockedDisabled.join(', ')}.`,
+    );
     return 1;
   }
 

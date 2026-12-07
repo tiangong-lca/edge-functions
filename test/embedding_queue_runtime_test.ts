@@ -1,7 +1,8 @@
-import { assertEquals } from 'jsr:@std/assert';
+import { assertEquals, assertRejects } from 'jsr:@std/assert';
 
 import {
   classifyEmbeddingJobError,
+  createUnloadWatcher,
   parsePositiveInteger,
 } from '../supabase/functions/_shared/embedding_queue_runtime.ts';
 
@@ -44,3 +45,29 @@ Deno.test('classifyEmbeddingJobError leaves unexpected errors non-retryable', ()
     retryable: false,
   });
 });
+
+Deno.test(
+  'createUnloadWatcher rejects on beforeunload and removes its listener on cleanup',
+  async () => {
+    const target = new EventTarget();
+    const watcher = createUnloadWatcher(target);
+    const rejection = assertRejects(() => watcher.promise, Error, 'MemoryLimit');
+    target.dispatchEvent(new CustomEvent('beforeunload', { detail: { reason: 'MemoryLimit' } }));
+    await rejection;
+    watcher.cleanup();
+
+    const listeners = new Set<EventListenerOrEventListenerObject>();
+    const spyTarget = {
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) listeners.add(listener);
+      },
+      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) listeners.delete(listener);
+      },
+    };
+    const cleanWatcher = createUnloadWatcher(spyTarget);
+    assertEquals(listeners.size, 1);
+    cleanWatcher.cleanup();
+    assertEquals(listeners.size, 0);
+  },
+);
