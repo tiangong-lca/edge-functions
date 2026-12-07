@@ -1,8 +1,8 @@
 version: 1
 layout: repo
-lastReviewedAt: '2026-12-06'
-lastReviewedCommit: '1c420f94e7b58c2b98891e8ae5f80155d65119b9'
-lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
+lastReviewedAt: '2026-12-07'
+lastReviewedCommit: 'dd108b76c968d12c8f9133f12c50a68a1b3dd8c5'
+lastReviewedNote: 'Edge #622 hardened embedding_ft/embedding_ft_local, removed retired antchain_* functions, added local-only/retired blocks to deploy-function.cjs, removed unused process metadata reads and bounded request bodies in data_product_results, unified fail-closed LCA snapshot freshness checks, and chunked/paginated fetchProcessScopeLookup.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
@@ -300,6 +300,7 @@ routing:
         - supabase/functions/webhook_*embedding*
         - supabase/functions/_shared/dataset_extraction_worker.ts
         - supabase/functions/_shared/embedding_ft_job.ts
+        - supabase/functions/_shared/embedding_queue_runtime.ts
         - supabase/functions/_shared/embedding_vector.ts
         - supabase/functions/_shared/flow_extraction.ts
         - supabase/functions/_shared/foundation_dataset_extraction.ts
@@ -315,6 +316,7 @@ routing:
         - supabase/functions/lca_*/**
         - supabase/functions/_shared/lca_process_scope.ts
         - supabase/functions/_shared/lca_snapshot_scope.ts
+        - supabase/functions/_shared/lca_snapshot_scope_db.ts
         - supabase/functions/_shared/lca_snapshot_build_queue.ts
         - supabase/functions/_shared/lca_snapshot_capabilities.ts
         - supabase/functions/_shared/lca_all_unit_solve_queue.ts

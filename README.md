@@ -23,9 +23,9 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-12-06
-lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
-lastReviewedNote: 'Edge #613 reviewed README.md alongside app_dataset_save_draft_batch and docs/operations/batch-write-waf-and-pgmq-guidance.md; setup, deploy, and auth instructions remain accurate.'
+lastReviewedAt: 2026-12-07
+lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
+lastReviewedNote: 'Edge #622 reviewed README.md and updated deploy guard, retired antchain_*, and hardened embedding_ft_local guidance.'
 ---
 
 # TianGong-LCA-Edge-Functions
@@ -238,7 +238,7 @@ Deploy to the production `main` project (`qgzvkongdjqiiamzbbts`) only as part of
 pnpm deploy:main portal_data_product_results_v1 portal_hybrid_search_v1 flow_hybrid_search process_hybrid_search lifecyclemodel_hybrid_search contact_hybrid_search flowproperty_hybrid_search source_hybrid_search unitgroup_hybrid_search process_dataset_extraction_jobs embedding_ft
 ```
 
-The deploy script pins the Supabase CLI version from `package.json`, sets the exact target `--remote=<ref>`, disables gateway JWT verification with `--no-verify-jwt`, and passes `supabase/functions/deno.json` as the import map so server-side bundling resolves shared npm/jsr imports.
+The deploy script pins the Supabase CLI version from `package.json`, sets the exact target `--remote=<ref>`, disables gateway JWT verification with `--no-verify-jwt`, passes `supabase/functions/deno.json` as the import map so server-side bundling resolves shared npm/jsr imports, and blocks disposable (`portal_r0_hmac_verify_v1`), local-only (`embedding_ft_local`), and retired (`antchain_*`) function slugs before invoking the CLI.
 
 The disposable R0 function is deliberately excluded from both commands above. The authenticated CLI account must read the configured Main parent's Preview branches. The guard reruns `supabase branches list --remote=qgzvkongdjqiiamzbbts --output json` and accepts only exactly one target whose parent is Main, `is_default=false`, `persistent=false`, `with_data=false`, `status=FUNCTIONS_DEPLOYED`, and `preview_project_status=ACTIVE_HEALTHY`, with exact branch name/Git branch and optional PR-number binding. CLI 3 adds target metadata to `--output-format json`; the guard selects the supported raw array with `--output json` and rejects object envelopes, malformed data and empty arrays. Every returned branch identity still goes through the same exact Main-parent, nonpersistent, no-data and expiry/source checks. A 403, malformed response, or empty list fails closed. From a clean exact commit, export the verified branch identity, matching SHA/expiry, and deploy acknowledgement:
 
@@ -543,7 +543,7 @@ Use `pnpm format` only when you intend to rewrite files with Prettier.
 pnpm check
 ```
 
-This canonical gate validates exact runtime versions, one bounded shared Deno graph, Node contract tests, and default Deno behavior tests, reporting their actual inventory and test counts; the one credentialed live Upstash test is ignored unless explicitly selected. It intentionally skips the currently disabled `antchain_*` functions. The retired generic non-FT embedding worker and LLM summary webhooks are no longer part of the source inventory; the deterministic `embedding_ft` family remains active.
+This canonical gate validates exact runtime versions, one bounded shared Deno graph, Node contract tests, and default Deno behavior tests, reporting their actual inventory and test counts; the one credentialed live Upstash test is ignored unless explicitly selected. The retired `antchain_*` functions, generic non-FT embedding worker, and LLM summary webhooks are no longer part of the source inventory (and `antchain_*` remains blocked by both `scripts/deno-check-all.cjs` and `scripts/deploy-function.cjs`); the deterministic `embedding_ft` family remains active (`SERVICE_API_KEY` only, `1..50` jobs/batch), and `embedding_ft_local` fails closed outside explicit local loopback runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) with `SERVICE_API_KEY`.
 
 3. Run minimal checks for affected files when you need scoped verification during iteration:
 

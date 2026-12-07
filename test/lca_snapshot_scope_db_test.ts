@@ -5,6 +5,7 @@ import {
   NUMERICAL_SNAPSHOT_POLICY_VERSION,
 } from '../supabase/functions/_shared/lca_snapshot_scope.ts';
 import {
+  checkSnapshotFreshness,
   resolveLatestSnapshotForNewCalculation,
   verifySnapshotEvidenceForNewCalculation,
   verifySnapshotMatchesDataScope,
@@ -338,5 +339,118 @@ Deno.test(
       status: 409,
       error: 'snapshot_calculation_contract_not_current',
     });
+  },
+);
+
+type FreshnessTable = 'processes' | 'flows' | 'lciamethods';
+type FreshnessTableOutcome = {
+  modified_at?: string | null;
+  error?: { message: string } | null;
+};
+
+function createFreshnessMock(outcomes: Record<FreshnessTable, FreshnessTableOutcome>) {
+  const queriedTables: FreshnessTable[] = [];
+  const client = {
+    schema(schema: string) {
+      assertEquals(schema, 'public');
+      return {
+        from(table: FreshnessTable) {
+          queriedTables.push(table);
+          const chain = {
+            select(columns: string) {
+              assertEquals(columns, 'modified_at');
+              return chain;
+            },
+            order(column: string, opts: { ascending: boolean }) {
+              assertEquals(column, 'modified_at');
+              assertEquals(opts, { ascending: false });
+              return chain;
+            },
+            limit(n: number) {
+              assertEquals(n, 1);
+              return chain;
+            },
+            or(_expression: string) {
+              return chain;
+            },
+            maybeSingle() {
+              const outcome = outcomes[table];
+              if (outcome.error) {
+                return Promise.resolve({ data: null, error: outcome.error });
+              }
+              return Promise.resolve({
+                data: outcome.modified_at ? { modified_at: outcome.modified_at } : null,
+                error: null,
+              });
+            },
+          };
+          return chain;
+        },
+      };
+    },
+  };
+  return { client: client as never, queriedTables };
+}
+
+Deno.test(
+  'checkSnapshotFreshness fails closed on any database error instead of reusing a stale snapshot',
+  async () => {
+    const filter = await buildSnapshotProcessFilter('public_plus_owner_draft', 'user-1');
+
+    // Genuine empty tables (no errors) remain fresh.
+    {
+      const { client } = createFreshnessMock({
+        processes: { modified_at: null },
+        flows: { modified_at: null },
+        lciamethods: { modified_at: null },
+      });
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: true,
+        freshness: 'fresh',
+      });
+    }
+
+    // Newer process modification marks snapshot stale.
+    {
+      const { client } = createFreshnessMock({
+        processes: { modified_at: '2026-12-07T11:00:00Z' },
+        flows: { modified_at: '2026-12-07T09:00:00Z' },
+        lciamethods: { modified_at: '2026-12-07T09:00:00Z' },
+      });
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: true,
+        freshness: 'stale',
+      });
+    }
+
+    // Error on any single table (even while other tables return older timestamps) must fail closed.
+    for (const failingTable of ['processes', 'flows', 'lciamethods'] as const) {
+      const outcomes: Record<FreshnessTable, FreshnessTableOutcome> = {
+        processes: { modified_at: '2026-12-07T09:00:00Z' },
+        flows: { modified_at: '2026-12-07T09:00:00Z' },
+        lciamethods: { modified_at: '2026-12-07T09:00:00Z' },
+      };
+      outcomes[failingTable] = { error: { message: `${failingTable} timeout` } };
+      const { client } = createFreshnessMock(outcomes);
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: false,
+        error: 'snapshot_freshness_check_failed',
+        status: 500,
+      });
+    }
+
+    // Errors on all three tables must fail closed (never treated as empty/fresh).
+    {
+      const { client } = createFreshnessMock({
+        processes: { error: { message: 'db down' } },
+        flows: { error: { message: 'db down' } },
+        lciamethods: { error: { message: 'db down' } },
+      });
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: false,
+        error: 'snapshot_freshness_check_failed',
+        status: 500,
+      });
+    }
   },
 );

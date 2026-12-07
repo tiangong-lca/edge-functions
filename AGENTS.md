@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-06
-lastReviewedCommit: 1c420f94e7b58c2b98891e8ae5f80155d65119b9
-lastReviewedNote: 'Edge #613 added app_dataset_save_draft_batch (1..25 unique editable-table items, required expectedJsonOrdered CAS guard, 8 MiB request cap, api.cmd_dataset_save_draft_batch) and operational WAF/pgmq guidance in docs/operations/batch-write-waf-and-pgmq-guidance.md.'
+lastReviewedAt: 2026-12-07
+lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
+lastReviewedNote: 'Edge #622 hardened embedding_ft (SERVICE_API_KEY only, 1..50 batch cap, fixed beforeunload rejection and listener cleanup), removed unused process metadata reads and bounded POST bodies (256 KiB) in data_product_results, unified fail-closed LCA snapshot freshness checks, chunked/paginated fetchProcessScopeLookup (50 UUIDs / 1000-row range), removed retired antchain_* functions, hardened embedding_ft_local (local-only loopback gate + SERVICE_API_KEY + allowlisted jobs), and blocked local-only/retired slugs in scripts/deploy-function.cjs.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
@@ -188,6 +188,8 @@ Do not infer routine workflow from GitHub default-branch UI alone.
 - do not invent schema truth or migration history in this repo
 - do not bypass `supabase/functions/deno.json` with a direct JSR, npm, HTTPS, or other `@supabase/supabase-js` or `@supabase/functions-js` specifier; live production, test and helper imports use their exact mapped aliases so client types and error constructors resolve one reviewed 2.119.0 graph. Historical stack/source JSON fixtures retain their independently reviewed immutable identities
 - do not interpret `--no-verify-jwt` as permission for anonymous business logic
+- `embedding_ft` accepts only `AuthMethod.SERVICE_API_KEY` with bounded `1..50` job batches and cleans up its `beforeunload` termination listener after each request; `embedding_ft_local` fails closed outside explicit loopback local runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) and enforces `SERVICE_API_KEY` plus the same allowlisted job/SQL contract; retired `antchain_*` functions are removed from `supabase/functions/`, and `scripts/deploy-function.cjs` blocks `portal_r0_hmac_verify_v1`, `embedding_ft_local`, and `antchain_*`
+- LCA snapshot freshness checks in `_shared/lca_snapshot_scope_db.ts` fail closed (`500 snapshot_freshness_check_failed`) on database errors instead of reusing stale snapshots, and `fetchProcessScopeLookup` chunks UUID lookups (50 per query) with deterministic `.range()` pagination across PostgREST's 1,000-row cap
 - do not deploy `portal_r0_hmac_verify_v1` through persistent Dev/Main tooling or let it read any long-lived Portal/generic credential; remote deploy accepts only a live `FUNCTIONS_DEPLOYED` / `ACTIVE_HEALTHY`, nondefault, nonpersistent, no-data Preview branch returned by a read-only `branches list` against the configured Main parent and exactly matching the operator-supplied branch name, Git branch, and optional PR number. It also requires complete `PORTAL_R0_*` configuration, a current-project R0 publishable key, and a `portal:r0:<fixture>:v1` namespace. Local `test` is not a remote deploy target. The function must never call a database, RPC, model, provider, repository, storage, or business kernel
 - do not require an identified R0 branch to remain ready or healthy before cleanup; once Main parent, project ref, nondefault/nonpersistent/no-data flags, branch name, Git branch, optional PR, exact SHA, and cleanup acknowledgement still match, cleanup must attempt the fixed function deletion and surface any real delete failure
 - do not delete the user-approved shared Upstash database, scan or delete broad prefixes, touch Dev/Main namespaces, or rotate the shared token for one R0 cleanup; remove only the exact receipt-bound fixture keys and disposable Preview secret copies, verify absence, and preserve the shared resource
