@@ -20,20 +20,18 @@ import {
   buildLcaCalculationEvidenceBinding,
   buildSnapshotContainsFilter,
   buildSnapshotProcessFilter,
-  buildSnapshotVisibilityOrExpression,
   evaluateSnapshotEvidenceForNewCalculation,
   matchesSnapshotProcessFilter,
   parseLcaDataScope,
-  parseSnapshotProcessFilter,
   PUBLIC_PLUS_OWNER_DRAFT_SCOPE,
   shouldAutoBuildSnapshot,
   validateCalculationEvidenceForDataScope,
   type LcaCalculationEvidenceBinding,
   type LcaDataScope,
   type LcaSnapshotRequestRoot,
-  type ParsedSnapshotProcessFilter,
 } from '../_shared/lca_snapshot_scope.ts';
 import {
+  checkSnapshotFreshness,
   resolveLatestSnapshotForNewCalculation,
   verifySnapshotEvidenceForNewCalculation,
   verifySnapshotMatchesDataScope,
@@ -97,6 +95,7 @@ type SnapshotIndexDocument = {
 type ScopedSnapshotResolution =
   | { kind: 'fresh'; data: ReadySnapshotMeta }
   | { kind: 'stale'; snapshot_id: string }
+  | { kind: 'error'; error: string; status: number }
   | { kind: 'none' };
 
 const REQUEST_VERSION = 'lca_solve_v2';
@@ -558,6 +557,9 @@ async function resolveReadySnapshot(
     if (scopedReady.kind === 'fresh') {
       return { ok: true, data: scopedReady.data };
     }
+    if (scopedReady.kind === 'error') {
+      return { ok: false, error: scopedReady.error, status: scopedReady.status };
+    }
     if (scopedReady.kind === 'stale') {
       return { ok: false, error: 'snapshot_stale_rebuild_required', status: 409 };
     }
@@ -618,8 +620,11 @@ async function fetchScopedReadySnapshot(
     if (!matchesSnapshotProcessFilter(processFilter, expectedProcessFilter)) {
       continue;
     }
-    const freshness = await isSnapshotFresh(row.createdAt, processFilter);
-    if (freshness === 'fresh') {
+    const freshness = await checkSnapshotFreshness(supabaseClient, row.createdAt, processFilter);
+    if (!freshness.ok) {
+      return { kind: 'error', error: freshness.error, status: freshness.status };
+    }
+    if (freshness.freshness === 'fresh') {
       return {
         kind: 'fresh',
         data: {
@@ -660,85 +665,6 @@ async function fetchReadySnapshotMeta(snapshotId: string): Promise<ReadySnapshot
     artifact_url: row.artifact.artifactUrl,
     process_filter: row.processFilter,
   };
-}
-
-type SnapshotFreshness = 'fresh' | 'stale';
-
-async function isSnapshotFresh(
-  snapshotCreatedAtIso: string,
-  processFilterRaw: unknown,
-): Promise<SnapshotFreshness> {
-  const snapshotCreatedAt = Date.parse(snapshotCreatedAtIso);
-  if (!Number.isFinite(snapshotCreatedAt)) {
-    return 'stale';
-  }
-
-  const processFilter = parseSnapshotProcessFilter(processFilterRaw);
-
-  const [processMax, flowMax, methodMax] = await Promise.all([
-    fetchProcessMaxModifiedAt(processFilter),
-    fetchTableMaxModifiedAt('flows', processFilter),
-    fetchTableMaxModifiedAt('lciamethods', processFilter),
-  ]);
-
-  const latest = [processMax, flowMax, methodMax]
-    .map((iso) => (iso ? Date.parse(iso) : Number.NaN))
-    .filter((ts) => Number.isFinite(ts))
-    .reduce((acc, ts) => Math.max(acc, ts), Number.NEGATIVE_INFINITY);
-
-  if (!Number.isFinite(latest)) {
-    return 'fresh';
-  }
-  return snapshotCreatedAt >= latest ? 'fresh' : 'stale';
-}
-
-async function fetchProcessMaxModifiedAt(
-  filter: ParsedSnapshotProcessFilter,
-): Promise<string | null> {
-  let query = supabaseClient
-    .schema('public')
-    .from('processes')
-    .select('modified_at')
-    .order('modified_at', { ascending: false })
-    .limit(1);
-
-  const visibilityExpression = buildSnapshotVisibilityOrExpression(filter);
-  if (!filter.allStates && visibilityExpression) {
-    query = query.or(visibilityExpression);
-  }
-
-  const { data, error } = await query.maybeSingle();
-  if (error) {
-    console.warn('fetch process max modified_at failed', { error: error.message });
-    return null;
-  }
-  return data?.modified_at ? String(data.modified_at) : null;
-}
-
-async function fetchTableMaxModifiedAt(
-  table: 'flows' | 'lciamethods',
-  filter: ParsedSnapshotProcessFilter,
-): Promise<string | null> {
-  let query = supabaseClient
-    .schema('public')
-    .from(table)
-    .select('modified_at')
-    .order('modified_at', { ascending: false })
-    .limit(1);
-
-  const visibilityExpression = buildSnapshotVisibilityOrExpression(filter, {
-    supportsCollaborationColumns: table === 'flows',
-  });
-  if (!filter.allStates && visibilityExpression) {
-    query = query.or(visibilityExpression);
-  }
-
-  const { data, error } = await query.maybeSingle();
-  if (error) {
-    console.warn('fetch table max modified_at failed', { table, error: error.message });
-    return null;
-  }
-  return data?.modified_at ? String(data.modified_at) : null;
 }
 
 async function resolveProcessIndexFromSnapshot(input: {

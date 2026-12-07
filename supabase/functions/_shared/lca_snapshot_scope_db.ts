@@ -7,9 +7,12 @@ import {
 
 import {
   buildSnapshotProcessFilter,
+  buildSnapshotVisibilityOrExpression,
   evaluateSnapshotEvidenceForNewCalculation,
   matchesSnapshotDataScopeFilter,
+  parseSnapshotProcessFilter,
   type LcaDataScope,
+  type ParsedSnapshotProcessFilter,
   type SnapshotProcessFilter,
 } from './lca_snapshot_scope.ts';
 
@@ -17,6 +20,12 @@ export type SnapshotScopeVerificationResult =
   | { ok: true; matches: true; process_filter: SnapshotProcessFilter }
   | { ok: true; matches: false }
   | { ok: false; error: 'snapshot_scope_lookup_failed'; status: 500 };
+
+export type SnapshotFreshness = 'fresh' | 'stale';
+
+export type SnapshotFreshnessCheckResult =
+  | { ok: true; freshness: SnapshotFreshness }
+  | { ok: false; error: 'snapshot_freshness_check_failed'; status: 500 };
 
 export type SnapshotEvidenceVerificationResult =
   | { ok: true; matches: true; candidate: LcaSnapshotCandidate }
@@ -142,4 +151,83 @@ export async function verifySnapshotMatchesDataScope(
     matches: true,
     process_filter: expectedProcessFilter,
   };
+}
+
+type TableMaxModifiedAtResult =
+  | { ok: true; modifiedAt: string | null }
+  | { ok: false; table: 'processes' | 'flows' | 'lciamethods'; error: string };
+
+async function fetchTableMaxModifiedAt(
+  supabase: SupabaseClient,
+  table: 'processes' | 'flows' | 'lciamethods',
+  filter: ParsedSnapshotProcessFilter,
+): Promise<TableMaxModifiedAtResult> {
+  let query = supabase
+    .schema('public')
+    .from(table)
+    .select('modified_at')
+    .order('modified_at', { ascending: false })
+    .limit(1);
+
+  const visibilityExpression =
+    table === 'processes'
+      ? buildSnapshotVisibilityOrExpression(filter)
+      : buildSnapshotVisibilityOrExpression(filter, {
+          supportsCollaborationColumns: table === 'flows',
+        });
+  if (!filter.allStates && visibilityExpression) {
+    query = query.or(visibilityExpression);
+  }
+
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    console.warn('fetch table max modified_at failed', { table, error: error.message });
+    return { ok: false, table, error: error.message };
+  }
+  return { ok: true, modifiedAt: data?.modified_at ? String(data.modified_at) : null };
+}
+
+/**
+ * Checks whether a stored snapshot is at least as recent as the latest modified source row across
+ * `processes`, `flows`, and `lciamethods`. Fails closed on any database error instead of treating
+ * a failed query as an empty table and silently reusing a stale snapshot.
+ */
+export async function checkSnapshotFreshness(
+  supabase: SupabaseClient,
+  snapshotCreatedAtIso: string,
+  processFilterRaw: unknown,
+): Promise<SnapshotFreshnessCheckResult> {
+  const snapshotCreatedAt = Date.parse(snapshotCreatedAtIso);
+  if (!Number.isFinite(snapshotCreatedAt)) {
+    return { ok: true, freshness: 'stale' };
+  }
+
+  const processFilter = parseSnapshotProcessFilter(processFilterRaw);
+  const results = await Promise.all([
+    fetchTableMaxModifiedAt(supabase, 'processes', processFilter),
+    fetchTableMaxModifiedAt(supabase, 'flows', processFilter),
+    fetchTableMaxModifiedAt(supabase, 'lciamethods', processFilter),
+  ]);
+
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const result of results) {
+    if (!result.ok) {
+      return { ok: false, error: 'snapshot_freshness_check_failed', status: 500 };
+    }
+    if (result.modifiedAt === null) {
+      continue;
+    }
+    const parsed = Date.parse(result.modifiedAt);
+    if (!Number.isFinite(parsed)) {
+      return { ok: false, error: 'snapshot_freshness_check_failed', status: 500 };
+    }
+    if (parsed > latest) {
+      latest = parsed;
+    }
+  }
+
+  if (!Number.isFinite(latest)) {
+    return { ok: true, freshness: 'fresh' };
+  }
+  return { ok: true, freshness: snapshotCreatedAt >= latest ? 'fresh' : 'stale' };
 }

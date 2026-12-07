@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js@2';
 import { z } from 'zod';
 
 import { commandError, json } from '../_shared/command_runtime/http.ts';
-import { readJsonBody } from '../_shared/command_runtime/request.ts';
+import { readBoundedJsonBody } from '../_shared/command_runtime/request.ts';
 import {
   type AllUnitQueryEnvelope,
   deriveSnapshotIndexUrl,
@@ -26,6 +26,7 @@ import { createSupabaseServiceClient } from '../_shared/supabase_client.ts';
 const versionPattern = /^\d{2}\.\d{2}\.\d{3}$/;
 const DEFAULT_RANKED_LIMIT = 20;
 const MAX_RANKED_LIMIT = 100;
+export const MAX_DATA_PRODUCT_RESULTS_REQUEST_BYTES = 256 * 1024;
 
 const processRefSchema = z
   .object({
@@ -186,24 +187,6 @@ export function impactCategoryIdsForRequest(
   );
 }
 
-function processRefsForRequest(request: DataProductPublishedResultsRequest) {
-  if (request.mode === 'process_all_impacts') {
-    return [
-      {
-        processId: request.processId,
-        processVersion: request.processVersion,
-      },
-    ];
-  }
-  if (request.mode === 'processes_one_impact' || request.mode === 'processes_one_impact_exact') {
-    return request.processes.map((process) => ({
-      processId: process.id,
-      processVersion: process.version,
-    }));
-  }
-  return [];
-}
-
 export function createPublishedResultsRepository(
   serviceSupabase: SupabaseClient = createSupabaseServiceClient(),
   artifacts: DataProductCommandRepository = createDataProductCommandRepository(
@@ -298,22 +281,22 @@ export function createPublishedResultsRepository(
         );
       }
 
-      const metadata = await artifacts.fetchPreviewMetadata({
-        processes: processRefsForRequest(request),
-        impactCategoryIds: impactCategoryIdsForRequest(request, snapshotIndex.data),
-        impactRefs: snapshotIndex.data.impact_map
-          .filter(
-            (entry) =>
-              impactCategoryIdsForRequest(request, snapshotIndex.data).includes(entry.impact_id) &&
-              entry.impact_version,
-          )
-          .map((entry) => ({
-            impactCategoryId: entry.impact_id,
-            impactVersion: entry.impact_version!,
-          })),
-      });
-      const processMetadata = metadata.ok ? metadata.data.processes : [];
-      const impactMetadata = metadata.ok ? metadata.data.impacts : [];
+      const impactCategoryIds = impactCategoryIdsForRequest(request, snapshotIndex.data);
+      const impactRefs = snapshotIndex.data.impact_map
+        .filter((entry) => impactCategoryIds.includes(entry.impact_id) && entry.impact_version)
+        .map((entry) => ({
+          impactCategoryId: entry.impact_id,
+          impactVersion: entry.impact_version!,
+        }));
+      const metadata =
+        impactCategoryIds.length === 0 || impactRefs.length === 0
+          ? null
+          : await artifacts.fetchPreviewMetadata({
+              processes: [],
+              impactCategoryIds,
+              impactRefs,
+            });
+      const impactMetadata = metadata?.ok ? metadata.data.impacts : [];
       const common = {
         publication: publicationPayload(publication),
         package: packagePayload(packageRow),
@@ -383,7 +366,7 @@ export function createPublishedResultsRepository(
         preview,
         snapshotIndex: snapshotIndex.data,
         queryArtifact: queryArtifact.data,
-        processMetadata,
+        processMetadata: [],
         impactMetadata,
         impactCategoryId: request.impactCategoryId,
         offset: request.offset,
@@ -409,7 +392,7 @@ async function readRequestPayload(req: Request) {
     return { ok: true as const, value: parseQuery(req) };
   }
 
-  return await readJsonBody(req);
+  return await readBoundedJsonBody(req, MAX_DATA_PRODUCT_RESULTS_REQUEST_BYTES);
 }
 
 export function createDataProductResultsHandler(options: DataProductResultsHandlerOptions = {}) {

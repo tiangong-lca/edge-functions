@@ -51,6 +51,34 @@ export function getErrorMessage(error: unknown): string {
   }
 }
 
+export type UnloadEventTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+
+export function createUnloadWatcher(target: UnloadEventTarget = globalThis): {
+  promise: Promise<never>;
+  cleanup: () => void;
+} {
+  let onUnload: ((ev: Event) => void) | undefined;
+
+  const promise = new Promise<never>((_resolve, reject) => {
+    // Edge runtime beforeunload event detail isn't strongly typed; capture minimal shape.
+    onUnload = (ev: Event) => {
+      const reason = (ev as Event & { detail?: { reason?: string } }).detail?.reason;
+      reject(new Error(reason || 'beforeunload'));
+    };
+    target.addEventListener('beforeunload', onUnload);
+  });
+
+  return {
+    promise,
+    cleanup: () => {
+      if (onUnload) {
+        target.removeEventListener('beforeunload', onUnload);
+        onUnload = undefined;
+      }
+    },
+  };
+}
+
 export function classifyEmbeddingJobError(error: unknown): ClassifiedEmbeddingJobError {
   const postgresError = error as PostgresLikeError;
   const code = typeof postgresError?.code === 'string' ? postgresError.code : undefined;

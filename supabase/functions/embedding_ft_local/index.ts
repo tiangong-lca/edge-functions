@@ -1,38 +1,34 @@
 // Setup type definitions for built-in Supabase Runtime APIs
 import '@supabase/functions-js/edge-runtime.d.ts';
 
-import { z } from 'zod';
-
 // We'll make a direct Postgres connection to update the document
 import postgres from 'postgres';
+import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
+import {
+  buildEmbeddingFtContentQuery,
+  parseEmbeddingFtJobs,
+  type EmbeddingFtJob as Job,
+  type EmbeddingFtJobError,
+} from '../_shared/embedding_ft_job.ts';
+import { embeddingFtPostgresOptions } from '../_shared/embedding_ft_postgres.ts';
+import { createUnloadWatcher, type UnloadEventTarget } from '../_shared/embedding_queue_runtime.ts';
 
 const EMBEDDING_API_URL = Deno.env.get('EMBEDDING_API_URL');
 const EMBEDDING_API_KEY = Deno.env.get('EMBEDDING_API_KEY');
 const EMBEDDING_MODEL = Deno.env.get('EMBEDDING_MODEL');
 
-// Initialize Postgres client
-const sql = postgres(
-  // `SUPABASE_DB_URL` is a built-in environment variable
-  Deno.env.get('SUPABASE_DB_URL')!,
-);
+const LOCAL_ONLY_HOSTS = new Set([
+  '127.0.0.1',
+  'localhost',
+  '::1',
+  '[::1]',
+  'kong',
+  'host.docker.internal',
+]);
 
-// Job schema: now supports composite PK (id, version)
-const jobSchema = z.object({
-  jobId: z.number(),
-  id: z.uuid(),
-  version: z.string(),
-  schema: z.string(),
-  table: z.string(),
-  contentFunction: z.string(),
-  embeddingColumn: z.string(),
-});
-
-const failedJobSchema = jobSchema.extend({
-  error: z.string(),
-});
-
-type Job = z.infer<typeof jobSchema>;
-type FailedJob = z.infer<typeof failedJobSchema>;
+type FailedJob = Job & {
+  error: string;
+};
 
 type Row = {
   id: string;
@@ -42,96 +38,188 @@ type Row = {
 
 const QUEUE_NAME = 'embedding_jobs';
 
-// Listen for HTTP requests
-Deno.serve(async (req) => {
-  if (req.method !== 'POST') {
-    return new Response('expected POST request', { status: 405 });
+let sqlClient: ReturnType<typeof postgres> | undefined;
+
+function getSql() {
+  if (!sqlClient) {
+    sqlClient = postgres(
+      // `SUPABASE_DB_URL` is a built-in environment variable
+      Deno.env.get('SUPABASE_DB_URL')!,
+      embeddingFtPostgresOptions(),
+    );
+  }
+  return sqlClient;
+}
+
+function isLocalRuntimeUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl || !rawUrl.trim()) {
+    return true;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const hostname = parsed.hostname.toLowerCase();
+    return LOCAL_ONLY_HOSTS.has(hostname) || hostname.startsWith('supabase_db_');
+  } catch {
+    return false;
+  }
+}
+
+export function isLocalOnlyEmbeddingRuntime(
+  readEnv: (name: string) => string | undefined = (name) => Deno.env.get(name),
+): { ok: true } | { ok: false; message: string } {
+  if (readEnv('EMBEDDING_FT_LOCAL_ENABLED') !== 'true') {
+    return {
+      ok: false,
+      message: 'embedding_ft_local is disabled (set EMBEDDING_FT_LOCAL_ENABLED=true locally)',
+    };
   }
 
-  if (req.headers.get('content-type') !== 'application/json') {
-    return new Response('expected json body', { status: 400 });
-  }
-
-  // Use Zod to parse and validate the request body
-  const parseResult = z.array(jobSchema).safeParse(await req.json());
-
-  if (parseResult.error) {
-    return new Response(`invalid request body: ${parseResult.error.message}`, {
-      status: 400,
-    });
-  }
-
-  const pendingJobs = parseResult.data;
-
-  // Track jobs that completed successfully
-  const completedJobs: Job[] = [];
-
-  // Track jobs that failed due to an error
-  const failedJobs: FailedJob[] = [];
-
-  async function processJobs() {
-    let currentJob: Job | undefined;
-
-    while ((currentJob = pendingJobs.shift()) !== undefined) {
-      try {
-        await processJob(currentJob);
-        completedJobs.push(currentJob);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : JSON.stringify(error);
-        console.error('job failed', {
-          id: currentJob.id,
-          version: currentJob.version,
-          jobId: currentJob.jobId,
-          table: `${currentJob.schema}.${currentJob.table}`,
-          contentFunction: currentJob.contentFunction,
-          error: msg,
-        });
-        failedJobs.push({
-          ...currentJob,
-          error: msg,
-        });
-      }
+  for (const key of ['REMOTE_SUPABASE_URL', 'SUPABASE_URL', 'SUPABASE_DB_URL']) {
+    if (!isLocalRuntimeUrl(readEnv(key))) {
+      return {
+        ok: false,
+        message: 'embedding_ft_local is restricted to local loopback runtimes',
+      };
     }
   }
 
-  try {
-    // Process jobs while listening for worker termination
-    await Promise.race([processJobs(), catchUnload()]);
-  } catch (error) {
-    // If the worker is terminating (e.g. wall clock limit reached),
-    // add pending jobs to fail list with termination reason
-    failedJobs.push(
-      ...pendingJobs.map((job) => ({
-        ...job,
-        error: error instanceof Error ? error.message : JSON.stringify(error),
-      })),
-    );
-  }
+  return { ok: true };
+}
 
-  // Log completed and failed jobs for traceability
-  console.log('finished processing jobs:', {
-    completedJobs: completedJobs.length,
-    failedJobs: failedJobs.length,
-  });
+export type EmbeddingFtLocalHandlerOptions = {
+  authenticate?: typeof authenticateRequest;
+  processJob?: (job: Job) => Promise<void>;
+  eventTarget?: UnloadEventTarget;
+  readEnv?: (name: string) => string | undefined;
+};
 
-  return new Response(
-    JSON.stringify({
-      completedJobs,
-      failedJobs,
-    }),
-    {
-      // 200 OK response
-      status: 200,
+export function createEmbeddingFtLocalHandler(options: EmbeddingFtLocalHandlerOptions = {}) {
+  const authenticate = options.authenticate ?? authenticateRequest;
+  const runJob = options.processJob ?? processJob;
+  const eventTarget = options.eventTarget ?? globalThis;
+  const readEnv = options.readEnv ?? ((name: string) => Deno.env.get(name));
 
-      // Custom headers to report job status
-      headers: {
-        'content-type': 'application/json',
-        'x-completed-jobs': completedJobs.length.toString(),
-        'x-failed-jobs': failedJobs.length.toString(),
+  return async (req: Request): Promise<Response> => {
+    const localRuntime = isLocalOnlyEmbeddingRuntime(readEnv);
+    if (!localRuntime.ok) {
+      return new Response(localRuntime.message, { status: 403 });
+    }
+
+    if (req.method !== 'POST') {
+      return new Response('expected POST request', { status: 405 });
+    }
+
+    if (req.headers.get('content-type') !== 'application/json') {
+      return new Response('expected json body', { status: 400 });
+    }
+
+    const authResult = await authenticate(req, {
+      allowedMethods: [AuthMethod.SERVICE_API_KEY],
+    });
+
+    if (!authResult.isAuthenticated) {
+      return authResult.response!;
+    }
+
+    let pendingJobs: Job[];
+    try {
+      pendingJobs = parseEmbeddingFtJobs(await req.json());
+    } catch (error) {
+      const code = (error as EmbeddingFtJobError)?.code ?? 'INVALID_EMBEDDING_JOB_BATCH';
+      const message = error instanceof Error ? error.message : 'invalid request body';
+      return new Response(JSON.stringify({ error: message, code }), {
+        headers: { 'content-type': 'application/json' },
+        status: 400,
+      });
+    }
+
+    // Track jobs that completed successfully
+    const completedJobs: Job[] = [];
+
+    // Track jobs that failed due to an error
+    const failedJobs: FailedJob[] = [];
+
+    let unloaded = false;
+
+    async function processJobs() {
+      while (!unloaded && pendingJobs.length > 0) {
+        const currentJob = pendingJobs[0];
+        try {
+          await runJob(currentJob);
+          if (unloaded) {
+            break;
+          }
+          pendingJobs.shift();
+          completedJobs.push(currentJob);
+        } catch (error) {
+          if (unloaded) {
+            break;
+          }
+          pendingJobs.shift();
+          const msg = error instanceof Error ? error.message : JSON.stringify(error);
+          console.error('job failed', {
+            id: currentJob.id,
+            version: currentJob.version,
+            jobId: currentJob.jobId,
+            table: `${currentJob.schema}.${currentJob.table}`,
+            contentFunction: currentJob.contentFunction,
+            error: msg,
+          });
+          failedJobs.push({
+            ...currentJob,
+            error: msg,
+          });
+        }
+      }
+    }
+
+    const unload = createUnloadWatcher(eventTarget);
+    try {
+      // Process jobs while listening for worker termination
+      await Promise.race([processJobs(), unload.promise]);
+    } catch (error) {
+      unloaded = true;
+      // If the worker is terminating (e.g. wall clock limit reached),
+      // add pending jobs to fail list with termination reason
+      failedJobs.push(
+        ...pendingJobs.map((job) => ({
+          ...job,
+          error: error instanceof Error ? error.message : JSON.stringify(error),
+        })),
+      );
+    } finally {
+      unload.cleanup();
+    }
+
+    // Log completed and failed jobs for traceability
+    console.log('finished processing jobs:', {
+      completedJobs: completedJobs.length,
+      failedJobs: failedJobs.length,
+    });
+
+    return new Response(
+      JSON.stringify({
+        completedJobs,
+        failedJobs,
+      }),
+      {
+        // 200 OK response
+        status: 200,
+
+        // Custom headers to report job status
+        headers: {
+          'content-type': 'application/json',
+          'x-completed-jobs': completedJobs.length.toString(),
+          'x-failed-jobs': failedJobs.length.toString(),
+        },
       },
-    },
-  );
-});
+    );
+  };
+}
+
+if (import.meta.main) {
+  Deno.serve(createEmbeddingFtLocalHandler());
+}
 
 /**
  * Generates an embedding for the given text.
@@ -160,7 +248,6 @@ async function generateEmbedding(text: string) {
       input: text,
     }),
   });
-  // console.log('embedding API response:', response);
 
   if (!response.ok) {
     const errorBody = await response.text();
@@ -185,6 +272,7 @@ async function generateEmbedding(text: string) {
  */
 async function processJob(job: Job) {
   const { jobId, id, version, schema, table, contentFunction, embeddingColumn } = job;
+  const sql = getSql();
 
   // Log the id & version for traceability of each job
   console.log('processing embedding job', {
@@ -195,17 +283,9 @@ async function processJob(job: Job) {
     contentFunction,
   });
 
-  // Fetch content for the schema/table/row combination
-  const [row]: [Row] = await sql`
-    select
-      id,
-      version,
-      ${sql(contentFunction)}(t) as content
-    from
-      ${sql(schema)}.${sql(table)} t
-    where
-      id = ${id} and version = ${version}
-  `;
+  // Fetch content for the reviewed allowlisted schema/table/function target
+  const contentQuery = buildEmbeddingFtContentQuery(sql, job) as unknown as Promise<[Row]>;
+  const [row]: [Row] = await contentQuery;
 
   if (!row) {
     console.log('row not found or version changed, ACKing job', {
@@ -273,17 +353,4 @@ async function processJob(job: Job) {
 
   // Confirm completion for this id/version
   console.log('finished embedding job', { id, version, jobId });
-}
-
-/**
- * Returns a promise that rejects if the worker is terminating.
- */
-function catchUnload() {
-  return new Promise((reject) => {
-    // Edge runtime beforeunload event detail isn't strongly typed; capture minimal shape
-    addEventListener('beforeunload', (ev: Event & { detail?: { reason?: string } }) => {
-      // Use optional chaining to avoid runtime errors if detail is absent
-      reject(new Error(ev.detail?.reason));
-    });
-  });
 }

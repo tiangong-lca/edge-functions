@@ -14,11 +14,12 @@ import {
 import { embeddingFtPostgresOptions } from '../_shared/embedding_ft_postgres.ts';
 import {
   classifyEmbeddingJobError,
+  createUnloadWatcher,
   parsePositiveInteger,
   type ClassifiedEmbeddingJobError,
+  type UnloadEventTarget,
 } from '../_shared/embedding_queue_runtime.ts';
 import { extractEmbeddingVector } from '../_shared/embedding_vector.ts';
-import { supabaseAuthClient } from '../_shared/supabase_client.ts';
 
 const SAGEMAKER_ENDPOINT_NAME = Deno.env.get('SAGEMAKER_ENDPOINT_NAME');
 const AWS_REGION = 'us-east-1';
@@ -34,12 +35,18 @@ const DB_RETRY_BACKOFF_SECONDS = parsePositiveInteger(
 );
 const textDecoder = new TextDecoder();
 
-// Initialize Postgres client
-const sql = postgres(
-  // `SUPABASE_DB_URL` is a built-in environment variable
-  Deno.env.get('SUPABASE_DB_URL')!,
-  embeddingFtPostgresOptions(),
-);
+let sqlClient: ReturnType<typeof postgres> | undefined;
+
+function getSql() {
+  if (!sqlClient) {
+    sqlClient = postgres(
+      // `SUPABASE_DB_URL` is a built-in environment variable
+      Deno.env.get('SUPABASE_DB_URL')!,
+      embeddingFtPostgresOptions(),
+    );
+  }
+  return sqlClient;
+}
 
 type FailedJob = Job & { error: string };
 
@@ -82,120 +89,147 @@ function getSageMakerClient() {
   return sagemakerClient;
 }
 
-// Listen for HTTP requests
-Deno.serve(async (req) => {
-  if (req.method !== 'POST') {
-    return new Response('expected POST request', { status: 405 });
-  }
+export type EmbeddingFtHandlerOptions = {
+  authenticate?: typeof authenticateRequest;
+  processJob?: (job: Job) => Promise<JobOutcome>;
+  eventTarget?: UnloadEventTarget;
+};
 
-  if (req.headers.get('content-type') !== 'application/json') {
-    return new Response('expected json body', { status: 400 });
-  }
+export function createEmbeddingFtHandler(options: EmbeddingFtHandlerOptions = {}) {
+  const authenticate = options.authenticate ?? authenticateRequest;
+  const runJob = options.processJob ?? processJob;
+  const eventTarget = options.eventTarget ?? globalThis;
 
-  const authResult = await authenticateRequest(req, {
-    authClient: supabaseAuthClient,
-    allowedMethods: [AuthMethod.JWT, AuthMethod.SERVICE_API_KEY],
-  });
+  return async (req: Request): Promise<Response> => {
+    if (req.method !== 'POST') {
+      return new Response('expected POST request', { status: 405 });
+    }
 
-  if (!authResult.isAuthenticated) {
-    return authResult.response!;
-  }
+    if (req.headers.get('content-type') !== 'application/json') {
+      return new Response('expected json body', { status: 400 });
+    }
 
-  let pendingJobs: Job[];
-  try {
-    pendingJobs = parseEmbeddingFtJobs(await req.json());
-  } catch (error) {
-    const code = (error as EmbeddingFtJobError)?.code ?? 'INVALID_EMBEDDING_JOB_BATCH';
-    const message = error instanceof Error ? error.message : 'invalid request body';
-    return new Response(JSON.stringify({ error: message, code }), {
-      headers: { 'content-type': 'application/json' },
-      status: 400,
+    const authResult = await authenticate(req, {
+      allowedMethods: [AuthMethod.SERVICE_API_KEY],
     });
-  }
 
-  // Track jobs that completed successfully
-  const completedJobs: Job[] = [];
+    if (!authResult.isAuthenticated) {
+      return authResult.response!;
+    }
 
-  // Track jobs that failed due to an error
-  const failedJobs: FailedJob[] = [];
+    let pendingJobs: Job[];
+    try {
+      pendingJobs = parseEmbeddingFtJobs(await req.json());
+    } catch (error) {
+      const code = (error as EmbeddingFtJobError)?.code ?? 'INVALID_EMBEDDING_JOB_BATCH';
+      const message = error instanceof Error ? error.message : 'invalid request body';
+      return new Response(JSON.stringify({ error: message, code }), {
+        headers: { 'content-type': 'application/json' },
+        status: 400,
+      });
+    }
 
-  // Track jobs deliberately deferred with pgmq visibility timeout backoff
-  const deferredJobs: DeferredJob[] = [];
+    // Track jobs that completed successfully
+    const completedJobs: Job[] = [];
 
-  async function processJobs() {
-    let currentJob: Job | undefined;
+    // Track jobs that failed due to an error
+    const failedJobs: FailedJob[] = [];
 
-    while ((currentJob = pendingJobs.shift()) !== undefined) {
-      try {
-        const outcome = await processJob(currentJob);
-        if (outcome.status === 'deferred') {
-          deferredJobs.push({
-            ...currentJob,
-            category: outcome.category,
-            error: outcome.error,
+    // Track jobs deliberately deferred with pgmq visibility timeout backoff
+    const deferredJobs: DeferredJob[] = [];
+
+    let unloaded = false;
+
+    async function processJobs() {
+      while (!unloaded && pendingJobs.length > 0) {
+        const currentJob = pendingJobs[0];
+        try {
+          const outcome = await runJob(currentJob);
+          if (unloaded) {
+            break;
+          }
+          pendingJobs.shift();
+          if (outcome.status === 'deferred') {
+            deferredJobs.push({
+              ...currentJob,
+              category: outcome.category,
+              error: outcome.error,
+            });
+          } else {
+            completedJobs.push(currentJob);
+          }
+        } catch (error) {
+          if (unloaded) {
+            break;
+          }
+          pendingJobs.shift();
+          const msg = error instanceof Error ? error.message : JSON.stringify(error);
+          console.error('job failed', {
+            id: currentJob.id,
+            version: currentJob.version,
+            jobId: currentJob.jobId,
+            table: `${currentJob.schema}.${currentJob.table}`,
+            contentFunction: currentJob.contentFunction,
+            error: msg,
           });
-        } else {
-          completedJobs.push(currentJob);
+          failedJobs.push({
+            ...currentJob,
+            error: msg,
+          });
         }
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : JSON.stringify(error);
-        console.error('job failed', {
-          id: currentJob.id,
-          version: currentJob.version,
-          jobId: currentJob.jobId,
-          table: `${currentJob.schema}.${currentJob.table}`,
-          contentFunction: currentJob.contentFunction,
-          error: msg,
-        });
-        failedJobs.push({
-          ...currentJob,
-          error: msg,
-        });
       }
     }
-  }
 
-  try {
-    // Process jobs while listening for worker termination
-    await Promise.race([processJobs(), catchUnload()]);
-  } catch (error) {
-    // If the worker is terminating (e.g. wall clock limit reached),
-    // add pending jobs to fail list with termination reason
-    failedJobs.push(
-      ...pendingJobs.map((job) => ({
-        ...job,
-        error: error instanceof Error ? error.message : JSON.stringify(error),
-      })),
-    );
-  }
+    const unload = createUnloadWatcher(eventTarget);
+    try {
+      // Process jobs while listening for worker termination
+      await Promise.race([processJobs(), unload.promise]);
+    } catch (error) {
+      unloaded = true;
+      // If the worker is terminating (e.g. wall clock limit reached),
+      // add pending jobs to fail list with termination reason
+      failedJobs.push(
+        ...pendingJobs.map((job) => ({
+          ...job,
+          error: error instanceof Error ? error.message : JSON.stringify(error),
+        })),
+      );
+    } finally {
+      unload.cleanup();
+    }
 
-  // Log completed and failed jobs for traceability
-  console.log('finished processing jobs:', {
-    completedJobs: completedJobs.length,
-    deferredJobs: deferredJobs.length,
-    failedJobs: failedJobs.length,
-  });
+    // Log completed and failed jobs for traceability
+    console.log('finished processing jobs:', {
+      completedJobs: completedJobs.length,
+      deferredJobs: deferredJobs.length,
+      failedJobs: failedJobs.length,
+    });
 
-  return new Response(
-    JSON.stringify({
-      completedJobs,
-      deferredJobs,
-      failedJobs,
-    }),
-    {
-      // 200 OK response
-      status: 200,
+    return new Response(
+      JSON.stringify({
+        completedJobs,
+        deferredJobs,
+        failedJobs,
+      }),
+      {
+        // 200 OK response
+        status: 200,
 
-      // Custom headers to report job status
-      headers: {
-        'content-type': 'application/json',
-        'x-completed-jobs': completedJobs.length.toString(),
-        'x-deferred-jobs': deferredJobs.length.toString(),
-        'x-failed-jobs': failedJobs.length.toString(),
+        // Custom headers to report job status
+        headers: {
+          'content-type': 'application/json',
+          'x-completed-jobs': completedJobs.length.toString(),
+          'x-deferred-jobs': deferredJobs.length.toString(),
+          'x-failed-jobs': failedJobs.length.toString(),
+        },
       },
-    },
-  );
-});
+    );
+  };
+}
+
+if (import.meta.main) {
+  Deno.serve(createEmbeddingFtHandler());
+}
 
 /**
  * Generates an embedding for the given text.
@@ -273,6 +307,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
   });
 
   // Fetch content for the schema/table/row combination
+  const sql = getSql();
   const fetchStartedAt = performance.now();
   const contentQuery = buildEmbeddingFtContentQuery(sql, job) as unknown as Promise<[Row]>;
   const [row]: [Row] = await contentQuery;
@@ -394,6 +429,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
 
 async function updateEmbeddingWithTimeouts(job: Job, embedding: number[]) {
   const { id, version, schema, table, embeddingColumn } = job;
+  const sql = getSql();
 
   return await sql.begin(async (transaction) => {
     // postgres.js models TransactionSql with Omit<Sql, ...>, which drops Sql's
@@ -422,6 +458,7 @@ async function updateEmbeddingWithTimeouts(job: Job, embedding: number[]) {
 async function ackJob(job: Job, reason: string) {
   const { jobId, id, version, schema, table } = job;
   const ackStartedAt = performance.now();
+  const sql = getSql();
 
   await sql`
     select pgmq.delete(${QUEUE_NAME}, ${jobId}::bigint)
@@ -440,6 +477,7 @@ async function ackJob(job: Job, reason: string) {
 async function deferJob(job: Job, error: ClassifiedEmbeddingJobError) {
   const { jobId, id, version, schema, table } = job;
   const deferStartedAt = performance.now();
+  const sql = getSql();
 
   await sql`
     select pgmq.set_vt(${QUEUE_NAME}, ${jobId}::bigint, ${DB_RETRY_BACKOFF_SECONDS}::integer)
@@ -462,17 +500,4 @@ async function deferJob(job: Job, error: ClassifiedEmbeddingJobError) {
 
 function elapsedMs(startedAt: number): number {
   return Math.round(performance.now() - startedAt);
-}
-
-/**
- * Returns a promise that rejects if the worker is terminating.
- */
-function catchUnload() {
-  return new Promise((reject) => {
-    // Edge runtime beforeunload event detail isn't strongly typed; capture minimal shape
-    addEventListener('beforeunload', (ev: Event & { detail?: { reason?: string } }) => {
-      // Use optional chaining to avoid runtime errors if detail is absent
-      reject(new Error(ev.detail?.reason));
-    });
-  });
 }

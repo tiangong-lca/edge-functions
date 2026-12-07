@@ -5,8 +5,14 @@ import {
   buildEmbeddingFtContentQuery,
   embeddingFtFunctionTarget,
   EmbeddingFtJobError,
+  MAX_EMBEDDING_FT_BATCH_SIZE,
   parseEmbeddingFtJobs,
 } from '../supabase/functions/_shared/embedding_ft_job.ts';
+import { createEmbeddingFtHandler } from '../supabase/functions/embedding_ft/index.ts';
+import {
+  createEmbeddingFtLocalHandler,
+  isLocalOnlyEmbeddingRuntime,
+} from '../supabase/functions/embedding_ft_local/index.ts';
 
 const TABLE_FUNCTIONS: Record<string, string> = {
   flows: 'flows_embedding_ft_input',
@@ -195,3 +201,331 @@ Deno.test('embedding_ft rejects malformed batches before target evaluation', () 
   );
   assertEquals(error.code, 'INVALID_EMBEDDING_JOB_BATCH');
 });
+
+Deno.test('embedding_ft enforces non-empty and bounded batch sizes', () => {
+  const emptyError = assertThrows(() => parseEmbeddingFtJobs([]), EmbeddingFtJobError);
+  assertEquals(emptyError.code, 'INVALID_EMBEDDING_JOB_BATCH');
+
+  const maxBatch = Array.from({ length: MAX_EMBEDDING_FT_BATCH_SIZE }, (_, index) => ({
+    ...job('contacts'),
+    jobId: index + 1,
+  }));
+  assertEquals(parseEmbeddingFtJobs(maxBatch).length, MAX_EMBEDDING_FT_BATCH_SIZE);
+
+  const oversizedBatch = Array.from({ length: MAX_EMBEDDING_FT_BATCH_SIZE + 1 }, (_, index) => ({
+    ...job('contacts'),
+    jobId: index + 1,
+  }));
+  const oversizedError = assertThrows(
+    () => parseEmbeddingFtJobs(oversizedBatch),
+    EmbeddingFtJobError,
+  );
+  assertEquals(oversizedError.code, 'INVALID_EMBEDDING_JOB_BATCH');
+});
+
+Deno.test('embedding_ft rejects ordinary user JWTs and requires SERVICE_API_KEY only', async () => {
+  const previousRemoteKey = Deno.env.get('REMOTE_SERVICE_API_KEY');
+  const previousServiceKey = Deno.env.get('SERVICE_API_KEY');
+  Deno.env.delete('REMOTE_SERVICE_API_KEY');
+  Deno.env.set('SERVICE_API_KEY', 'test-service-secret');
+
+  try {
+    const processedJobIds: number[] = [];
+    const handler = createEmbeddingFtHandler({
+      processJob: (currentJob) => {
+        processedJobIds.push(currentJob.jobId);
+        return Promise.resolve({ status: 'completed' });
+      },
+    });
+
+    const jwtResponse = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer header.payload.signature',
+        },
+        body: JSON.stringify([job('contacts')]),
+      }),
+    );
+    assertEquals(jwtResponse.status, 401);
+    assertEquals(processedJobIds, []);
+
+    const publishableKeyResponse = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer header.payload.signature',
+          apikey: 'sb_publishable_user_client_key',
+        },
+        body: JSON.stringify([job('contacts')]),
+      }),
+    );
+    assertEquals(publishableKeyResponse.status, 401);
+    assertEquals(processedJobIds, []);
+
+    const serviceResponse = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          apikey: 'test-service-secret',
+        },
+        body: JSON.stringify([job('contacts')]),
+      }),
+    );
+    assertEquals(serviceResponse.status, 200);
+    assertEquals(serviceResponse.headers.get('x-completed-jobs'), '1');
+    assertEquals(processedJobIds, [1]);
+  } finally {
+    if (previousRemoteKey === undefined) {
+      Deno.env.delete('REMOTE_SERVICE_API_KEY');
+    } else {
+      Deno.env.set('REMOTE_SERVICE_API_KEY', previousRemoteKey);
+    }
+    if (previousServiceKey === undefined) {
+      Deno.env.delete('SERVICE_API_KEY');
+    } else {
+      Deno.env.set('SERVICE_API_KEY', previousServiceKey);
+    }
+  }
+});
+
+Deno.test(
+  'embedding_ft records unfinished jobs on beforeunload and cleans up listeners after each request',
+  async () => {
+    const activeListeners = new Set<EventListenerOrEventListenerObject>();
+    const eventTarget = {
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) {
+          activeListeners.add(listener);
+        }
+      },
+      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) {
+          activeListeners.delete(listener);
+        }
+      },
+      dispatchBeforeUnload(reason: string) {
+        const event = new CustomEvent('beforeunload', { detail: { reason } });
+        for (const listener of [...activeListeners]) {
+          if (typeof listener === 'function') {
+            listener(event);
+          } else {
+            listener.handleEvent(event);
+          }
+        }
+      },
+    };
+
+    const okHandler = createEmbeddingFtHandler({
+      authenticate: () => Promise.resolve({ isAuthenticated: true }),
+      processJob: () => Promise.resolve({ status: 'completed' }),
+      eventTarget,
+    });
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await okHandler(
+        new Request('http://localhost/functions/v1/embedding_ft', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(response.status, 200);
+      assertEquals(activeListeners.size, 0);
+    }
+
+    let releaseInFlight: (() => void) | undefined;
+    const startedJobIds: number[] = [];
+    const unloadHandler = createEmbeddingFtHandler({
+      authenticate: () => Promise.resolve({ isAuthenticated: true }),
+      processJob: (currentJob) => {
+        startedJobIds.push(currentJob.jobId);
+        return new Promise((resolve) => {
+          releaseInFlight = () => resolve({ status: 'completed' });
+          eventTarget.dispatchBeforeUnload('WallClockTime');
+        });
+      },
+      eventTarget,
+    });
+
+    const response = await unloadHandler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify([
+          { ...job('contacts'), jobId: 10 },
+          { ...job('sources'), jobId: 11 },
+        ]),
+      }),
+    );
+
+    assertEquals(response.status, 200);
+    assertEquals(response.headers.get('x-completed-jobs'), '0');
+    assertEquals(response.headers.get('x-failed-jobs'), '2');
+    assertEquals(activeListeners.size, 0);
+    const body = (await response.json()) as {
+      completedJobs: Array<{ jobId: number }>;
+      failedJobs: Array<{ jobId: number; error: string }>;
+    };
+    assertEquals(body.completedJobs, []);
+    assertEquals(
+      body.failedJobs.map((item) => ({ jobId: item.jobId, error: item.error })),
+      [
+        { jobId: 10, error: 'WallClockTime' },
+        { jobId: 11, error: 'WallClockTime' },
+      ],
+    );
+
+    releaseInFlight?.();
+    await Promise.resolve();
+    assertEquals(startedJobIds, [10]);
+  },
+);
+
+Deno.test(
+  'embedding_ft_local fails closed unless explicitly local-only and requires SERVICE_API_KEY plus allowlisted jobs',
+  async () => {
+    const localEnv = (overrides: Record<string, string | undefined> = {}) => {
+      const values: Record<string, string | undefined> = {
+        EMBEDDING_FT_LOCAL_ENABLED: 'true',
+        SUPABASE_URL: 'http://127.0.0.1:54321',
+        SUPABASE_DB_URL: 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+        ...overrides,
+      };
+      return (name: string) => values[name];
+    };
+
+    assertEquals(
+      isLocalOnlyEmbeddingRuntime(localEnv({ EMBEDDING_FT_LOCAL_ENABLED: undefined })).ok,
+      false,
+    );
+    assertEquals(
+      isLocalOnlyEmbeddingRuntime(
+        localEnv({ SUPABASE_URL: 'https://submidrhbtknjxfympna.supabase.co' }),
+      ).ok,
+      false,
+    );
+    assertEquals(
+      isLocalOnlyEmbeddingRuntime(
+        localEnv({
+          SUPABASE_DB_URL:
+            'postgresql://postgres:secret@db.submidrhbtknjxfympna.supabase.co:5432/postgres',
+        }),
+      ).ok,
+      false,
+    );
+    assertEquals(isLocalOnlyEmbeddingRuntime(localEnv()).ok, true);
+
+    const previousRemoteKey = Deno.env.get('REMOTE_SERVICE_API_KEY');
+    const previousServiceKey = Deno.env.get('SERVICE_API_KEY');
+    Deno.env.delete('REMOTE_SERVICE_API_KEY');
+    Deno.env.set('SERVICE_API_KEY', 'local-service-secret');
+
+    try {
+      const processed: number[] = [];
+
+      // Default disabled state fails closed with 403 before auth or body handling.
+      const disabledHandler = createEmbeddingFtLocalHandler({
+        readEnv: localEnv({ EMBEDDING_FT_LOCAL_ENABLED: undefined }),
+        processJob: (currentJob) => {
+          processed.push(currentJob.jobId);
+          return Promise.resolve();
+        },
+      });
+      const disabledRes = await disabledHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', apikey: 'local-service-secret' },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(disabledRes.status, 403);
+      assertEquals(processed, []);
+
+      // Remote URL fails closed with 403 even when EMBEDDING_FT_LOCAL_ENABLED=true.
+      const remoteHandler = createEmbeddingFtLocalHandler({
+        readEnv: localEnv({ REMOTE_SUPABASE_URL: 'https://qgzvkongdjqiiamzbbts.supabase.co' }),
+        processJob: (currentJob) => {
+          processed.push(currentJob.jobId);
+          return Promise.resolve();
+        },
+      });
+      const remoteRes = await remoteHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', apikey: 'local-service-secret' },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(remoteRes.status, 403);
+      assertEquals(processed, []);
+
+      // Enabled on loopback: rejects anonymous and user JWTs, rejects arbitrary SQL targets, accepts SERVICE_API_KEY.
+      const localHandler = createEmbeddingFtLocalHandler({
+        readEnv: localEnv(),
+        processJob: (currentJob) => {
+          processed.push(currentJob.jobId);
+          return Promise.resolve();
+        },
+      });
+
+      const anonRes = await localHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(anonRes.status, 401);
+
+      const jwtRes = await localHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer header.payload.signature',
+          },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(jwtRes.status, 401);
+
+      const unsafeTargetRes = await localHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', apikey: 'local-service-secret' },
+          body: JSON.stringify([
+            { ...job('contacts'), table: 'profiles', contentFunction: 'pg_read_file' },
+          ]),
+        }),
+      );
+      assertEquals(unsafeTargetRes.status, 400);
+      assertEquals((await unsafeTargetRes.json()).code, 'UNSUPPORTED_EMBEDDING_TARGET');
+      assertEquals(processed, []);
+
+      const okRes = await localHandler(
+        new Request('http://localhost/functions/v1/embedding_ft_local', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', apikey: 'local-service-secret' },
+          body: JSON.stringify([job('contacts')]),
+        }),
+      );
+      assertEquals(okRes.status, 200);
+      assertEquals(processed, [1]);
+    } finally {
+      if (previousRemoteKey === undefined) {
+        Deno.env.delete('REMOTE_SERVICE_API_KEY');
+      } else {
+        Deno.env.set('REMOTE_SERVICE_API_KEY', previousRemoteKey);
+      }
+      if (previousServiceKey === undefined) {
+        Deno.env.delete('SERVICE_API_KEY');
+      } else {
+        Deno.env.set('SERVICE_API_KEY', previousServiceKey);
+      }
+    }
+  },
+);

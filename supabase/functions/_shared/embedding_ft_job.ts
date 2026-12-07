@@ -109,8 +109,14 @@ export function assertAllowedEmbeddingFtJob(job: EmbeddingFtJob): EmbeddingFtJob
   return job;
 }
 
+export const MAX_EMBEDDING_FT_BATCH_SIZE = 50;
+
 export function parseEmbeddingFtJobs(value: unknown): EmbeddingFtJob[] {
-  const parsed = z.array(rawEmbeddingFtJobSchema).safeParse(value);
+  const parsed = z
+    .array(rawEmbeddingFtJobSchema)
+    .min(1)
+    .max(MAX_EMBEDDING_FT_BATCH_SIZE)
+    .safeParse(value);
   if (!parsed.success) {
     throw new EmbeddingFtJobError(
       'INVALID_EMBEDDING_JOB_BATCH',
