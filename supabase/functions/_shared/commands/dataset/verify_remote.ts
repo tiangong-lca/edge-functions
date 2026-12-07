@@ -110,6 +110,10 @@ export type VerifyRemoteReport = {
 
 const VERSION_PATTERN = /^\d{2}\.\d{2}\.\d{3}$/;
 const SHA_256_PATTERN = /^[a-f0-9]{64}$/;
+const REMOTE_VERIFY_METADATA_COLUMNS = 'id,version,state_code,user_id,modified_at';
+const REMOTE_VERIFY_PAYLOAD_COLUMNS = `${REMOTE_VERIFY_METADATA_COLUMNS},json_ordered`;
+
+export const VERIFY_REMOTE_LOOKUP_CONCURRENCY = 8;
 
 const remoteVerifyReferenceSchema = z
   .object({
@@ -180,27 +184,37 @@ function normalizeRow(row: unknown): RemoteVerifyRow | null {
     return null;
   }
 
-  return {
+  const normalized: RemoteVerifyRow = {
     id,
     version,
     state_code: stateCode,
     user_id: userId,
     modified_at: modifiedAt,
-    json_ordered: candidate.json_ordered,
   };
+  if ('json_ordered' in candidate) {
+    normalized.json_ordered = candidate.json_ordered;
+  }
+  return normalized;
+}
+
+function requiresPayloadLookup(
+  reference: Pick<RemoteVerifyReference, 'expectedJsonSha256' | 'requirePayload'>,
+): boolean {
+  return Boolean(reference.requirePayload || reference.expectedJsonSha256);
 }
 
 async function fetchRows(
   supabase: QueryClient,
   reference: Pick<RemoteVerifyReference, 'table' | 'id'> & { version?: string | null },
   mode: 'exact' | 'latest',
+  includePayload: boolean,
 ): Promise<
   { ok: true; rows: RemoteVerifyRow[] } | { ok: false; message: string; details: unknown }
 > {
   let query = supabase
     .schema('public')
     .from(reference.table)
-    .select('id,version,state_code,user_id,modified_at,json_ordered')
+    .select(includePayload ? REMOTE_VERIFY_PAYLOAD_COLUMNS : REMOTE_VERIFY_METADATA_COLUMNS)
     .eq('id', reference.id);
 
   if (mode === 'exact' && reference.version) {
@@ -232,22 +246,48 @@ export async function lookupRemoteDataset(
 ): Promise<
   { ok: true; lookup: RemoteVerifyLookup } | { ok: false; message: string; details: unknown }
 > {
-  const latestRows = await fetchRows(supabase, reference, 'latest');
+  const needsPayload = requiresPayloadLookup(reference);
+  // Never fetch `json_ordered` on the `latest` version lookup when a specific version was
+  // requested; only select it on `latest` when no version was requested and payload is needed.
+  const latestIncludePayload = !reference.version && needsPayload;
+  const latestRows = await fetchRows(supabase, reference, 'latest', latestIncludePayload);
   if (!latestRows.ok) {
     return latestRows;
   }
+
+  const latest = latestRows.rows[0] ?? null;
 
   if (!reference.version) {
     return {
       ok: true,
       lookup: {
-        exact: latestRows.rows[0] ?? null,
-        latest: latestRows.rows[0] ?? null,
+        exact: latest,
+        latest,
       },
     };
   }
 
-  const exactRows = await fetchRows(supabase, reference, 'exact');
+  if (!latest) {
+    return {
+      ok: true,
+      lookup: {
+        exact: null,
+        latest: null,
+      },
+    };
+  }
+
+  if (!needsPayload && latest.version === reference.version) {
+    return {
+      ok: true,
+      lookup: {
+        exact: latest,
+        latest,
+      },
+    };
+  }
+
+  const exactRows = await fetchRows(supabase, reference, 'exact', needsPayload);
   if (!exactRows.ok) {
     return exactRows;
   }
@@ -256,7 +296,7 @@ export async function lookupRemoteDataset(
     ok: true,
     lookup: {
       exact: exactRows.rows[0] ?? null,
-      latest: latestRows.rows[0] ?? null,
+      latest,
     },
   };
 }
@@ -338,8 +378,13 @@ async function buildCheck(
     };
   }
 
+  const payloadRequested = requiresPayloadLookup(reference);
   const payloadPresent =
-    lookup.exact.json_ordered !== undefined && lookup.exact.json_ordered !== null;
+    lookup.exact.json_ordered !== undefined
+      ? lookup.exact.json_ordered !== null
+      : payloadRequested
+        ? false
+        : null;
   const expectedStateCodes = reference.expectedStateCodes ?? null;
   const expectedJsonSha256 = reference.expectedJsonSha256 ?? null;
   const actualJsonSha256 =
@@ -353,7 +398,7 @@ async function buildCheck(
   } else if (expectedStateCodes && !expectedStateCodes.includes(lookup.exact.state_code ?? NaN)) {
     status = 'state_code_mismatch';
     message = 'Dataset row state_code does not match the expected verification policy.';
-  } else if ((reference.requirePayload || expectedJsonSha256) && !payloadPresent) {
+  } else if (payloadRequested && !payloadPresent) {
     status = 'payload_missing';
     message = 'Dataset row is visible but json_ordered payload is missing.';
   } else if (expectedJsonSha256 && actualJsonSha256 !== expectedJsonSha256) {
@@ -407,40 +452,69 @@ export function parseVerifyRemoteCommand(body: unknown): CommandParseResult<Veri
   };
 }
 
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+
+  const results = new Array<R>(items.length);
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  let nextIndex = 0;
+
+  async function runWorker() {
+    while (true) {
+      const currentIndex = nextIndex;
+      if (currentIndex >= items.length) {
+        return;
+      }
+      nextIndex += 1;
+      results[currentIndex] = await worker(items[currentIndex], currentIndex);
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
+
 export async function executeVerifyRemoteCommand(
   request: VerifyRemoteRequest,
   actor: ActorContext,
   lookupRemoteDatasetImpl = lookupRemoteDataset,
 ): Promise<DatasetCommandExecutionResult> {
-  const checks: RemoteVerifyCheck[] = [];
+  const checks = await mapWithConcurrency(
+    request.references,
+    VERIFY_REMOTE_LOOKUP_CONCURRENCY,
+    async (reference, index): Promise<RemoteVerifyCheck> => {
+      const lookup = await lookupRemoteDatasetImpl(actor.supabase, reference);
+      if (!lookup.ok) {
+        return {
+          index,
+          table: reference.table,
+          id: reference.id,
+          version: reference.version ?? null,
+          role: reference.role,
+          path: reference.path ?? null,
+          status: 'lookup_failed',
+          message: lookup.message,
+          exact_version: null,
+          latest_version: null,
+          state_code: null,
+          user_id: null,
+          modified_at: null,
+          payload_present: null,
+          expected_state_codes: reference.expectedStateCodes ?? null,
+          expected_json_sha256: reference.expectedJsonSha256 ?? null,
+          actual_json_sha256: null,
+        };
+      }
 
-  for (const [index, reference] of request.references.entries()) {
-    const lookup = await lookupRemoteDatasetImpl(actor.supabase, reference);
-    if (!lookup.ok) {
-      checks.push({
-        index,
-        table: reference.table,
-        id: reference.id,
-        version: reference.version ?? null,
-        role: reference.role,
-        path: reference.path ?? null,
-        status: 'lookup_failed',
-        message: lookup.message,
-        exact_version: null,
-        latest_version: null,
-        state_code: null,
-        user_id: null,
-        modified_at: null,
-        payload_present: null,
-        expected_state_codes: reference.expectedStateCodes ?? null,
-        expected_json_sha256: reference.expectedJsonSha256 ?? null,
-        actual_json_sha256: null,
-      });
-      continue;
-    }
-
-    checks.push(await buildCheck(reference, lookup.lookup, request.rootPolicy, index));
-  }
+      return await buildCheck(reference, lookup.lookup, request.rootPolicy, index);
+    },
+  );
 
   const byStatus = { ...EMPTY_STATUS_COUNTS };
   for (const check of checks) {

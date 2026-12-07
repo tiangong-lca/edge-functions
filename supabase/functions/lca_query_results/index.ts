@@ -12,6 +12,12 @@ import {
 } from '../_shared/lca_all_unit_query_artifact.ts';
 import { ensureLcaAllUnitSolveQueued } from '../_shared/lca_all_unit_solve_queue.ts';
 import {
+  deriveSnapshotIndexUrl,
+  fetchLcaArtifactBytes,
+  fetchLcaArtifactJson,
+  fetchSnapshotArtifactMeta,
+} from '../_shared/lca_artifact_fetch.ts';
+import {
   fetchProcessScopeLookup,
   matchesProcessDataScope,
   processScopeLookupKey,
@@ -91,12 +97,6 @@ type SnapshotIndexDocument = {
   process_map: SnapshotIndexProcessEntry[];
   impact_map: SnapshotIndexImpactEntry[];
   calculation_evidence?: unknown;
-};
-
-type SnapshotArtifactMeta = {
-  snapshot_id: string;
-  artifact_url: string;
-  process_filter?: unknown;
 };
 
 type ReadySnapshotMeta = {
@@ -214,13 +214,16 @@ Deno.serve(async (req) => {
   }
   const snapshotId = snapshotMeta.data.snapshot_id;
 
-  const snapshotArtifact = await fetchSnapshotArtifactMeta(snapshotId);
+  const snapshotArtifact = await fetchSnapshotArtifactMeta(supabaseClient, snapshotId);
   if (!snapshotArtifact.ok) {
     return json({ error: snapshotArtifact.error }, snapshotArtifact.status);
   }
 
   const snapshotIndexUrl = deriveSnapshotIndexUrl(snapshotArtifact.data.artifact_url);
-  const snapshotIndex = await fetchArtifactJson<SnapshotIndexDocument>(snapshotIndexUrl);
+  const snapshotIndex = await fetchLcaArtifactJson<SnapshotIndexDocument>(
+    supabaseClient,
+    snapshotIndexUrl,
+  );
   if (!snapshotIndex.ok) {
     return json({ error: 'snapshot_index_fetch_failed', detail: snapshotIndex.error }, 502);
   }
@@ -744,40 +747,6 @@ async function fetchReadySnapshotForDataScope(
   return { kind: 'none' };
 }
 
-async function fetchSnapshotArtifactMeta(
-  snapshotId: string,
-): Promise<
-  { ok: true; data: SnapshotArtifactMeta } | { ok: false; error: string; status: number }
-> {
-  const result = await queryLcaSnapshotCandidates(supabaseClient, {
-    scope: 'full_library',
-    snapshotId,
-    limit: 1,
-  });
-
-  if (!result.ok) {
-    console.error('query lca_snapshot_artifacts failed', {
-      code: result.code,
-      snapshot_id: snapshotId,
-    });
-    return { ok: false, error: 'snapshot_artifact_lookup_failed', status: 500 };
-  }
-
-  const row = result.data[0];
-  if (!row) {
-    return { ok: false, error: 'snapshot_not_ready', status: 404 };
-  }
-
-  return {
-    ok: true,
-    data: {
-      snapshot_id: row.snapshotId,
-      artifact_url: row.artifact.artifactUrl,
-      process_filter: row.processFilter,
-    },
-  };
-}
-
 async function fetchLatestAllUnit(
   snapshotId: string,
   userId: string,
@@ -1038,45 +1007,6 @@ function compareRankedProcessValues(
   return left.process_id.localeCompare(right.process_id);
 }
 
-function deriveSnapshotIndexUrl(snapshotArtifactUrl: string): string {
-  const slash = snapshotArtifactUrl.lastIndexOf('/');
-  if (slash < 0) {
-    return `${snapshotArtifactUrl}/snapshot-index-v1.json`;
-  }
-  return `${snapshotArtifactUrl.slice(0, slash + 1)}snapshot-index-v1.json`;
-}
-
-async function fetchArtifactJson<T>(
-  artifactUrl: string,
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  const storagePath = parseStoragePathFromArtifactUrl(artifactUrl);
-  let storageError: string | null = null;
-  if (storagePath) {
-    const downloaded = await supabaseClient.storage
-      .from(storagePath.bucket)
-      .download(storagePath.objectPath);
-    if (!downloaded.error) {
-      try {
-        const parsed = JSON.parse(await downloaded.data.text()) as T;
-        return { ok: true, data: parsed };
-      } catch (error) {
-        return {
-          ok: false,
-          error:
-            error instanceof Error ? `json_parse_failed:${error.message}` : 'json_parse_failed',
-        };
-      }
-    } else {
-      storageError = `storage_download_failed:${downloaded.error.message}`;
-    }
-  }
-  const httpResult = await fetchJsonByHttp<T>(artifactUrl);
-  if (!httpResult.ok && storageError) {
-    return { ok: false, error: `${storageError};${httpResult.error}` };
-  }
-  return httpResult;
-}
-
 async function fetchVerifiedQueryArtifactJson(
   row: LatestAllUnitRow,
 ): Promise<AllUnitQueryResult<unknown>> {
@@ -1128,37 +1058,15 @@ async function fetchArtifactBytes(
   artifactUrl: string,
   fetchError = 'all_unit_query_artifact_chunk_fetch_failed',
 ): Promise<AllUnitQueryResult<Uint8Array>> {
-  const storagePath = parseStoragePathFromArtifactUrl(artifactUrl);
-  let storageError: string | null = null;
-  if (storagePath) {
-    const downloaded = await supabaseClient.storage
-      .from(storagePath.bucket)
-      .download(storagePath.objectPath);
-    if (!downloaded.error) {
-      return { ok: true, data: new Uint8Array(await downloaded.data.arrayBuffer()) };
-    }
-    storageError = `storage_download_failed:${downloaded.error.message}`;
-  }
-
-  try {
-    const response = await fetch(artifactUrl, { method: 'GET' });
-    if (!response.ok) {
-      const httpError = `http_${response.status}`;
-      return {
-        ok: false,
-        error: fetchError,
-        detail: storageError ? `${storageError};${httpError}` : httpError,
-      };
-    }
-    return { ok: true, data: new Uint8Array(await response.arrayBuffer()) };
-  } catch (error) {
-    const httpError = error instanceof Error ? error.message : 'fetch_failed';
+  const result = await fetchLcaArtifactBytes(supabaseClient, artifactUrl);
+  if (!result.ok) {
     return {
       ok: false,
       error: fetchError,
-      detail: storageError ? `${storageError};${httpError}` : httpError,
+      detail: result.error,
     };
   }
+  return result;
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -1181,52 +1089,6 @@ function queryArtifactReadErrorResponse(result: {
       ? 502
       : 500,
   );
-}
-
-function parseStoragePathFromArtifactUrl(
-  artifactUrl: string,
-): { bucket: string; objectPath: string } | null {
-  try {
-    const url = new URL(artifactUrl);
-    const marker = '/storage/v1/s3/';
-    const markerIndex = url.pathname.indexOf(marker);
-    if (markerIndex < 0) {
-      return null;
-    }
-    const remainder = url.pathname.slice(markerIndex + marker.length);
-    const splitIndex = remainder.indexOf('/');
-    if (splitIndex <= 0 || splitIndex >= remainder.length - 1) {
-      return null;
-    }
-    const bucket = decodeURIComponent(remainder.slice(0, splitIndex));
-    const objectPath = decodeURIComponent(remainder.slice(splitIndex + 1));
-    if (!bucket || !objectPath) {
-      return null;
-    }
-    return { bucket, objectPath };
-  } catch (_error) {
-    return null;
-  }
-}
-
-async function fetchJsonByHttp<T>(
-  url: string,
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-      },
-    });
-    if (!response.ok) {
-      return { ok: false, error: `http_${response.status}` };
-    }
-    const parsed = (await response.json()) as T;
-    return { ok: true, data: parsed };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'fetch_failed' };
-  }
 }
 
 function json(body: unknown, status = 200): Response {

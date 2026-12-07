@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from 'jsr:@std/assert';
+import { assertEquals } from 'jsr:@std/assert';
 
 const MODULE_PATH = '../supabase/functions/_shared/auth.ts';
 const TEST_PUBLISHABLE_KEY = 'sb_publishable_test_key';
@@ -501,26 +501,5 @@ Deno.test(
       assertEquals(malformedResult.response?.status, 401);
       assertEquals(getClaimsCalls, 1);
     });
-  },
-);
-
-Deno.test(
-  'createAuthenticatedSupabaseClient fails fast when Supabase URL env is missing',
-  async () => {
-    await withEnv(
-      {
-        REMOTE_SUPABASE_URL: undefined,
-        SUPABASE_URL: undefined,
-      },
-      async () => {
-        const module = await importAuthModule();
-
-        await assertRejects(
-          () => module.createAuthenticatedSupabaseClient('service-secret'),
-          Error,
-          'Missing Supabase URL',
-        );
-      },
-    );
   },
 );

@@ -386,6 +386,123 @@ Deno.test(
 );
 
 Deno.test(
+  'embedding_ft enforces POST/JSON and accounts for completed, deferred, failed, and partial-beforeunload jobs',
+  async () => {
+    const activeListeners = new Set<EventListenerOrEventListenerObject>();
+    const eventTarget = {
+      addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) activeListeners.add(listener);
+      },
+      removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
+        if (type === 'beforeunload' && listener) activeListeners.delete(listener);
+      },
+      dispatchBeforeUnload(reason: string) {
+        const event = new CustomEvent('beforeunload', { detail: { reason } });
+        for (const listener of [...activeListeners]) {
+          if (typeof listener === 'function') listener(event);
+          else listener.handleEvent(event);
+        }
+      },
+    };
+
+    const handler = createEmbeddingFtHandler({
+      authenticate: () => Promise.resolve({ isAuthenticated: true }),
+      processJob: (currentJob) => {
+        if (currentJob.jobId === 1) return Promise.resolve({ status: 'completed' });
+        if (currentJob.jobId === 2) {
+          return Promise.resolve({
+            status: 'deferred',
+            category: 'db_lock_timeout',
+            error: 'lock timeout',
+          });
+        }
+        return Promise.reject(new Error('unexpected sagemaker error'));
+      },
+      eventTarget,
+    });
+
+    const getRes = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', { method: 'GET' }),
+    );
+    assertEquals(getRes.status, 405);
+
+    const textRes = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: '[]',
+      }),
+    );
+    assertEquals(textRes.status, 400);
+
+    const mixedRes = await handler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify([
+          { ...job('contacts'), jobId: 1 },
+          { ...job('sources'), jobId: 2 },
+          { ...job('flows'), jobId: 3 },
+        ]),
+      }),
+    );
+    assertEquals(mixedRes.status, 200);
+    assertEquals(mixedRes.headers.get('x-completed-jobs'), '1');
+    assertEquals(mixedRes.headers.get('x-deferred-jobs'), '1');
+    assertEquals(mixedRes.headers.get('x-failed-jobs'), '1');
+    assertEquals(activeListeners.size, 0);
+
+    // Partial progress before beforeunload keeps completed job and marks only remaining jobs failed.
+    let releaseSecond: (() => void) | undefined;
+    const partialUnloadHandler = createEmbeddingFtHandler({
+      authenticate: () => Promise.resolve({ isAuthenticated: true }),
+      processJob: (currentJob) => {
+        if (currentJob.jobId === 20) return Promise.resolve({ status: 'completed' });
+        return new Promise((resolve) => {
+          releaseSecond = () => resolve({ status: 'completed' });
+          eventTarget.dispatchBeforeUnload('MemoryLimit');
+        });
+      },
+      eventTarget,
+    });
+
+    const partialRes = await partialUnloadHandler(
+      new Request('http://localhost/functions/v1/embedding_ft', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify([
+          { ...job('contacts'), jobId: 20 },
+          { ...job('sources'), jobId: 21 },
+          { ...job('flows'), jobId: 22 },
+        ]),
+      }),
+    );
+    assertEquals(partialRes.status, 200);
+    assertEquals(partialRes.headers.get('x-completed-jobs'), '1');
+    assertEquals(partialRes.headers.get('x-failed-jobs'), '2');
+    assertEquals(activeListeners.size, 0);
+    const partialBody = (await partialRes.json()) as {
+      completedJobs: Array<{ jobId: number }>;
+      failedJobs: Array<{ jobId: number; error: string }>;
+    };
+    assertEquals(
+      partialBody.completedJobs.map((item) => item.jobId),
+      [20],
+    );
+    assertEquals(
+      partialBody.failedJobs.map((item) => ({ jobId: item.jobId, error: item.error })),
+      [
+        { jobId: 21, error: 'MemoryLimit' },
+        { jobId: 22, error: 'MemoryLimit' },
+      ],
+    );
+
+    releaseSecond?.();
+    await Promise.resolve();
+  },
+);
+
+Deno.test(
   'embedding_ft_local fails closed unless explicitly local-only and requires SERVICE_API_KEY plus allowlisted jobs',
   async () => {
     const localEnv = (overrides: Record<string, string | undefined> = {}) => {

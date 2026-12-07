@@ -452,5 +452,57 @@ Deno.test(
         status: 500,
       });
     }
+
+    // Equal timestamps remain fresh; newer flows or lciamethods mark snapshot stale.
+    {
+      const { client } = createFreshnessMock({
+        processes: { modified_at: '2026-12-07T10:00:00Z' },
+        flows: { modified_at: '2026-12-07T10:00:00Z' },
+        lciamethods: { modified_at: '2026-12-07T09:00:00Z' },
+      });
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: true,
+        freshness: 'fresh',
+      });
+    }
+    for (const staleTable of ['flows', 'lciamethods'] as const) {
+      const outcomes: Record<FreshnessTable, FreshnessTableOutcome> = {
+        processes: { modified_at: '2026-12-07T09:00:00Z' },
+        flows: { modified_at: '2026-12-07T09:00:00Z' },
+        lciamethods: { modified_at: '2026-12-07T09:00:00Z' },
+      };
+      outcomes[staleTable] = { modified_at: '2026-12-07T10:00:01Z' };
+      const { client } = createFreshnessMock(outcomes);
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: true,
+        freshness: 'stale',
+      });
+    }
+
+    // Malformed DB modified_at fails closed; invalid snapshotCreatedAtIso is treated as stale without querying.
+    {
+      const { client } = createFreshnessMock({
+        processes: { modified_at: 'not-a-timestamp' },
+        flows: { modified_at: null },
+        lciamethods: { modified_at: null },
+      });
+      assertEquals(await checkSnapshotFreshness(client, '2026-12-07T10:00:00Z', filter), {
+        ok: false,
+        error: 'snapshot_freshness_check_failed',
+        status: 500,
+      });
+    }
+    {
+      const { client, queriedTables } = createFreshnessMock({
+        processes: { modified_at: null },
+        flows: { modified_at: null },
+        lciamethods: { modified_at: null },
+      });
+      assertEquals(await checkSnapshotFreshness(client, 'not-a-date', filter), {
+        ok: true,
+        freshness: 'stale',
+      });
+      assertEquals(queriedTables, []);
+    }
   },
 );

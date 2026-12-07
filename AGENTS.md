@@ -42,8 +42,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-07
-lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
-lastReviewedNote: 'Edge #622 hardened embedding_ft (SERVICE_API_KEY only, 1..50 batch cap, fixed beforeunload rejection and listener cleanup), removed unused process metadata reads and bounded POST bodies (256 KiB) in data_product_results, unified fail-closed LCA snapshot freshness checks, chunked/paginated fetchProcessScopeLookup (50 UUIDs / 1000-row range), removed retired antchain_* functions, hardened embedding_ft_local (local-only loopback gate + SERVICE_API_KEY + allowlisted jobs), and blocked local-only/retired slugs in scripts/deploy-function.cjs.'
+lastReviewedCommit: 0cb3084d7bbda1bb2eee0fc608faddba9dac1f3e
+lastReviewedNote: 'Edge #628 eliminated N+1/payload over-fetching in verify_remote (omits json_ordered unless requested and never on versioned latest lookups, reuses latest when versions match, bounds lookup concurrency at 8), extracted injectable identity_center_webhook and identity_login_sync handlers with behavioral tests alongside expanded embedding_ft and LCA freshness coverage, removed unused tidasProcessToMarkdown dead copy, 5 zero-caller legacy _shared modules, decideLocalRole, and createAuthenticatedSupabaseClient, and deduplicated shared LCA artifact fetching into _shared/lca_artifact_fetch.ts.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md

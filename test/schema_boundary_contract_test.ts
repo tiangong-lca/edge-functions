@@ -62,16 +62,21 @@ Deno.test('Edge database access keeps public relations and api routines explicit
 });
 
 Deno.test('shared Supabase clients default RPC calls to schema api', async () => {
-  for (const relativePath of [
-    '../supabase/functions/_shared/supabase_client.ts',
-    '../supabase/functions/_shared/auth.ts',
-  ]) {
-    const source = await Deno.readTextFile(new URL(relativePath, import.meta.url));
-    assert(
-      /db:\s*\{\s*schema:\s*['"]api['"]\s*,?\s*\}/s.test(source),
-      `${relativePath} must default Data API calls to schema api`,
-    );
-  }
+  const clientSource = await Deno.readTextFile(
+    new URL('../supabase/functions/_shared/supabase_client.ts', import.meta.url),
+  );
+  assert(
+    /db:\s*\{\s*schema:\s*['"]api['"]\s*,?\s*\}/s.test(clientSource),
+    '../supabase/functions/_shared/supabase_client.ts must default Data API calls to schema api',
+  );
+
+  const authSource = await Deno.readTextFile(
+    new URL('../supabase/functions/_shared/auth.ts', import.meta.url),
+  );
+  assert(
+    !authSource.includes('createClient('),
+    '../supabase/functions/_shared/auth.ts must not construct direct Supabase clients',
+  );
 });
 
 Deno.test('lifecycle bundle actor commands use request-scoped clients', async () => {

@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-07
-lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
-lastReviewedNote: 'Edge #622 hardened embedding_ft/embedding_ft_local, removed retired antchain_* functions, added deploy-function.cjs blocks for local-only/retired slugs, removed unused process metadata reads and bounded POST bodies in data_product_results, unified fail-closed LCA snapshot freshness checks, and chunked/paginated fetchProcessScopeLookup.'
+lastReviewedCommit: 0cb3084d7bbda1bb2eee0fc608faddba9dac1f3e
+lastReviewedNote: 'Edge #628 optimized verify_remote (metadata-only select unless payload requested, latest reuse, concurrency 8), extracted injectable identity_center_webhook and identity_login_sync handlers with behavioral tests, removed dead tidasProcessToMarkdown/5 legacy _shared modules/decideLocalRole/createAuthenticatedSupabaseClient, and shared LCA artifact fetchers in _shared/lca_artifact_fetch.ts.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -83,7 +83,7 @@ Data Product closure intent admits allocation v3, v4 and v5 and forwards an expl
 | `supabase/functions/_shared/db_rpc/**` | stable | thin wrappers over database RPC calls; SQL truth still lives in `database-engine` |
 | `supabase/functions/_shared/openai_*.ts`, `hybrid_search_kernel.ts`, and `hybrid_query_utils.ts` | stable | shared abortable OpenAI/SageMaker and query-rewrite kernels used by AI-backed routes without sharing route authorization or database clients |
 | `supabase/functions/_shared/ai_worker.ts` | stable | service-role adapter for versioned AI worker enqueue/read database façades |
-| `supabase/functions/_shared/lca_*.ts` | stable | scope and snapshot helpers for LCA endpoints |
+| `supabase/functions/_shared/lca_*.ts` | stable | scope, snapshot, freshness, and shared storage-first/HTTP-fallback artifact fetch helpers (`lca_artifact_fetch.ts`) for LCA endpoints |
 | `supabase/functions/_shared/tidas_package.ts` | stable | import, export, and diagnostics shaping for TIDAS package flows |
 | `test/**` | stable | repo-level Deno tests for functions and shared modules |
 | `scripts/**` | stable | exact environment contract, bounded Deno graph inventory, Node contracts, deploy contract, auth probe, and LCA smoke helper |
