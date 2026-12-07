@@ -16,7 +16,7 @@ test('checks the exact inventory through one bounded shared graph', () => {
   );
   const targets = discoverTargets();
 
-  assert.equal(targets.length, 195);
+  assert.equal(targets.length, 196);
   assert.ok(targets.includes('test/runtime_sdk_wire_test.ts'));
   assert.ok(targets.includes('test/supabase_sdk_wire_test.ts'));
   assert.ok(targets.includes('test/zod_consumer_compatibility_test.ts'));
@@ -25,8 +25,11 @@ test('checks the exact inventory through one bounded shared graph', () => {
     targets.some((target) => target.includes('/antchain_')),
     false,
   );
-  // Includes published-result query authorization and transport proof (#513).
-  assert.equal(targets.filter((target) => target.startsWith('test/')).length, 115);
+  // Includes published-result query authorization and transport proof (#513) and Phase-2 tests (#628).
+  assert.equal(targets.filter((target) => target.startsWith('test/')).length, 116);
+  assert.ok(targets.includes('test/identity_center_handlers_test.ts'));
+  assert.ok(targets.includes('test/lca_artifact_fetch_test.ts'));
+  assert.equal(targets.includes('test/update_data_review_guard_test.ts'), false);
   assert.ok(targets.includes('test/app_dataset_save_draft_batch_test.ts'));
   assert.ok(targets.includes('test/result_query_v2_test.ts'));
   assert.ok(targets.includes('test/portal_index_dispatch_test.ts'));

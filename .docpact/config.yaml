@@ -1,8 +1,8 @@
 version: 1
 layout: repo
 lastReviewedAt: '2026-12-07'
-lastReviewedCommit: 'dd108b76c968d12c8f9133f12c50a68a1b3dd8c5'
-lastReviewedNote: 'Edge #622 hardened embedding_ft/embedding_ft_local, removed retired antchain_* functions, added local-only/retired blocks to deploy-function.cjs, removed unused process metadata reads and bounded request bodies in data_product_results, unified fail-closed LCA snapshot freshness checks, and chunked/paginated fetchProcessScopeLookup.'
+lastReviewedCommit: '0cb3084d7bbda1bb2eee0fc608faddba9dac1f3e'
+lastReviewedNote: 'Edge #628 optimized verify_remote (metadata-only select unless payload requested, latest reuse, concurrency 8), added injectable identity_center_webhook and identity_login_sync handlers with behavioral tests, removed dead tidasProcessToMarkdown/legacy _shared files/unused auth and identity helpers, and extracted shared _shared/lca_artifact_fetch.ts.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
@@ -164,9 +164,11 @@ routing:
         - supabase/functions/_shared/auth.ts
         - supabase/functions/_shared/redis_client.ts
         - supabase/functions/_shared/command_runtime/actor_context.ts
+        - supabase/functions/identity_center_webhook/**
         - supabase/functions/identity_login_sync/**
         - test/auth_test.ts
         - test/auth_client_wiring_test.ts
+        - test/identity_center_handlers_test.ts
         - scripts/probe-functions-auth.cjs
         - test.example.http
     portal-public-runtime:
@@ -314,6 +316,7 @@ routing:
     lca-runtime:
       paths:
         - supabase/functions/lca_*/**
+        - supabase/functions/_shared/lca_artifact_fetch.ts
         - supabase/functions/_shared/lca_process_scope.ts
         - supabase/functions/_shared/lca_snapshot_scope.ts
         - supabase/functions/_shared/lca_snapshot_scope_db.ts

@@ -3,6 +3,7 @@ import '@supabase/functions-js/edge-runtime.d.ts';
 
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import { corsHeaders } from '../_shared/cors.ts';
+import { deriveSnapshotIndexUrl, fetchLcaArtifactJson } from '../_shared/lca_artifact_fetch.ts';
 import {
   hasClientSuppliedSnapshotRoots,
   normalizeSingleProcessDemand,
@@ -834,93 +835,7 @@ async function fetchSnapshotIndex(
   }
 
   const snapshotIndexUrl = deriveSnapshotIndexUrl(resolvedArtifactUrl);
-  return await fetchArtifactJson<SnapshotIndexDocument>(snapshotIndexUrl);
-}
-
-function deriveSnapshotIndexUrl(snapshotArtifactUrl: string): string {
-  const slash = snapshotArtifactUrl.lastIndexOf('/');
-  if (slash < 0) {
-    return `${snapshotArtifactUrl}/snapshot-index-v1.json`;
-  }
-  return `${snapshotArtifactUrl.slice(0, slash + 1)}snapshot-index-v1.json`;
-}
-
-async function fetchArtifactJson<T>(
-  artifactUrl: string,
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  const storagePath = parseStoragePathFromArtifactUrl(artifactUrl);
-  let storageError: string | null = null;
-  if (storagePath) {
-    const downloaded = await supabaseClient.storage
-      .from(storagePath.bucket)
-      .download(storagePath.objectPath);
-    if (!downloaded.error) {
-      try {
-        const parsed = JSON.parse(await downloaded.data.text()) as T;
-        return { ok: true, data: parsed };
-      } catch (error) {
-        return {
-          ok: false,
-          error:
-            error instanceof Error ? `json_parse_failed:${error.message}` : 'json_parse_failed',
-        };
-      }
-    } else {
-      storageError = `storage_download_failed:${downloaded.error.message}`;
-    }
-  }
-
-  const httpResult = await fetchJsonByHttp<T>(artifactUrl);
-  if (!httpResult.ok && storageError) {
-    return { ok: false, error: `${storageError};${httpResult.error}` };
-  }
-  return httpResult;
-}
-
-function parseStoragePathFromArtifactUrl(
-  artifactUrl: string,
-): { bucket: string; objectPath: string } | null {
-  try {
-    const url = new URL(artifactUrl);
-    const marker = '/storage/v1/s3/';
-    const markerIndex = url.pathname.indexOf(marker);
-    if (markerIndex < 0) {
-      return null;
-    }
-    const remainder = url.pathname.slice(markerIndex + marker.length);
-    const splitIndex = remainder.indexOf('/');
-    if (splitIndex <= 0 || splitIndex >= remainder.length - 1) {
-      return null;
-    }
-    const bucket = decodeURIComponent(remainder.slice(0, splitIndex));
-    const objectPath = decodeURIComponent(remainder.slice(splitIndex + 1));
-    if (!bucket || !objectPath) {
-      return null;
-    }
-    return { bucket, objectPath };
-  } catch (_error) {
-    return null;
-  }
-}
-
-async function fetchJsonByHttp<T>(
-  url: string,
-): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-      },
-    });
-    if (!response.ok) {
-      return { ok: false, error: `http_${response.status}` };
-    }
-    const parsed = (await response.json()) as T;
-    return { ok: true, data: parsed };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'fetch_failed' };
-  }
+  return await fetchLcaArtifactJson<SnapshotIndexDocument>(supabaseClient, snapshotIndexUrl);
 }
 
 function buildRhs(processCount: number, processIndex: number, amount: number): number[] {
