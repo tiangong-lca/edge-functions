@@ -18,8 +18,6 @@ export type WebhookAction =
   | { kind: 'sync-profile'; keycloakSub: string; displayName?: string }
   | { kind: 'revoke-sessions'; keycloakSub: string };
 
-export const MANAGED_ROLES = ['admin', 'review-admin', 'review-member'] as const;
-export const SYSTEM_TEAM_ID = '00000000-0000-0000-0000-000000000000';
 const TOLERANCE_SECONDS = 300;
 
 /**
@@ -85,25 +83,6 @@ export function decideWebhookAction(e: WebhookEnvelope, appCode: string): Webhoo
     default:
       return { kind: 'ignore', reason: `unhandled eventType ${e.eventType}` };
   }
-}
-
-/** 系统团队单行角色的写决策(current=当前行 role;不触碰非受管角色行) */
-export function decideLocalRole(
-  current: string | undefined,
-  action: WebhookAction,
-): { write: false } | { write: true; role: string } {
-  if (action.kind === 'assign-role') return { write: true, role: action.roleCode };
-  if (action.kind === 'revoke-role') {
-    if (
-      current &&
-      (action.roleCode === null || current === action.roleCode) &&
-      (MANAGED_ROLES as readonly string[]).includes(current)
-    ) {
-      return { write: true, role: 'member' };
-    }
-    return { write: false };
-  }
-  return { write: false };
 }
 
 const encoder = new TextEncoder();

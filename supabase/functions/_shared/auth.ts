@@ -1,6 +1,5 @@
 import type { SupabaseClient, User, UserAppMetadata, UserMetadata } from '@supabase/supabase-js@2';
 import { corsHeaders } from './cors.ts';
-import { getSupabaseUrl } from './supabase_client.ts';
 
 const _defaultAppMetadata: UserAppMetadata = {
   provider: '',
@@ -579,14 +578,4 @@ export function handleCors(req: Request): Response | null {
     return new Response('ok', { headers: corsHeaders });
   }
   return null;
-}
-
-/**
- * Create an authenticated Supabase client using webhook API key
- * Used for webhook endpoints that need to perform database operations
- */
-export async function createAuthenticatedSupabaseClient(apiKey: string): Promise<SupabaseClient> {
-  const { createClient } = await import('@supabase/supabase-js@2');
-  const supabaseUrl = getSupabaseUrl();
-  return createClient(supabaseUrl, apiKey, { db: { schema: 'api' } }) as unknown as SupabaseClient;
 }

@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-07
-lastReviewedCommit: dd108b76c968d12c8f9133f12c50a68a1b3dd8c5
-lastReviewedNote: 'Edge #622 hardened embedding_ft (SERVICE_API_KEY only, 1..50 batch cap, fixed beforeunload rejection and listener cleanup), removed unused process metadata reads and bounded POST bodies (256 KiB) in data_product_results, unified fail-closed LCA snapshot freshness checks, chunked/paginated fetchProcessScopeLookup (50 UUIDs / 1000-row range), removed retired antchain_* functions, hardened embedding_ft_local (local-only loopback gate + SERVICE_API_KEY + allowlisted jobs), and blocked local-only/retired slugs in scripts/deploy-function.cjs.'
+lastReviewedAt: 2026-12-09
+lastReviewedCommit: 88b4a5b9349da2ea4f70403336ddc51bc1e323dd
+lastReviewedNote: 'Edge #631 separated fatal LCIA coverage gaps (unsupported_direction > 0, invalid > 0) from normal unmatched > 0 flows in _shared/lca_snapshot_scope.ts with unit tests in test/lca_snapshot_scope_test.ts; repo contract, branch rules, and wire schema lcia.method_factor_coverage.contract.v3 remain unchanged.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
