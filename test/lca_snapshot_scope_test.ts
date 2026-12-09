@@ -27,6 +27,7 @@ import {
   parseLcaDataScope,
   parseSnapshotProcessFilter,
   parseStoredNumericalPolicyMarker,
+  rejectFatalLciaCoverageGaps,
   rejectNonCurrentSnapshotEvidence,
   rejectNonNumericalSnapshotProcessFilter,
   evaluateSnapshotEvidenceForNewCalculation,
@@ -928,5 +929,125 @@ Deno.test(
         );
       }
     }
+  },
+);
+
+Deno.test(
+  'calculation evidence rejects fatal unsupported_direction and invalid coverage while allowing normal unmatched flows',
+  async () => {
+    assertEquals(
+      rejectFatalLciaCoverageGaps({
+        matched: 25,
+        unmatched: 0,
+        invalid: 0,
+        unsupported_direction: 0,
+      }),
+      null,
+    );
+    assertEquals(
+      rejectFatalLciaCoverageGaps({
+        matched: 20,
+        unmatched: 5,
+        invalid: 0,
+        unsupported_direction: 0,
+      }),
+      null,
+    );
+    assertEquals(
+      rejectFatalLciaCoverageGaps({
+        matched: 20,
+        unmatched: 0,
+        invalid: 0,
+        unsupported_direction: 1,
+      }),
+      'lcia_factor_coverage_unsupported_direction',
+    );
+    assertEquals(
+      rejectFatalLciaCoverageGaps({
+        matched: 20,
+        unmatched: 0,
+        invalid: 2,
+        unsupported_direction: 0,
+      }),
+      'lcia_factor_coverage_invalid_amount',
+    );
+    assertEquals(
+      rejectFatalLciaCoverageGaps({
+        matched: 20,
+        unmatched: 3,
+        invalid: 2,
+        unsupported_direction: 1,
+      }),
+      'lcia_factor_coverage_unsupported_direction',
+    );
+
+    const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
+
+    // Normal unmatched (e.g., N2 without CF in a method) remains admitted.
+    const normalUnmatched = buildCalculationEvidenceV2(scope.manifest_sha256);
+    assertEquals(
+      await validateCalculationEvidenceForDataScope(
+        'public_plus_owner_draft',
+        'user-1',
+        normalUnmatched,
+      ),
+      { ok: true, evidence: normalUnmatched },
+    );
+
+    // Fatal unsupported_direction > 0 must be rejected even when structurally well-formed.
+    const withUnsupportedDirection = buildCalculationEvidenceV2(scope.manifest_sha256);
+    withUnsupportedDirection.lcia_factor_coverage.counts = {
+      matched: 200,
+      unmatched: 25,
+      invalid: 0,
+      unsupported_direction: 25,
+    };
+    withUnsupportedDirection.lcia_factor_coverage.by_method.forEach((method) => {
+      method.counts = { matched: 8, unmatched: 1, invalid: 0, unsupported_direction: 1 };
+    });
+    withUnsupportedDirection.lcia_factor_coverage.uncharacterized_evidence!.record_count = 50;
+    assertEquals(validateLcaCalculationEvidence(withUnsupportedDirection, scope.manifest_sha256), {
+      ok: false,
+      error: 'lcia_factor_coverage_unsupported_direction',
+    });
+    assertEquals(
+      await validateCalculationEvidenceForDataScope(
+        'public_plus_owner_draft',
+        'user-1',
+        withUnsupportedDirection,
+      ),
+      { ok: false, error: 'lcia_factor_coverage_unsupported_direction' },
+    );
+
+    // Fatal invalid > 0 (e.g., non-finite or missing elementary amount) must also be rejected.
+    const withInvalidAmount = buildCalculationEvidenceV2(scope.manifest_sha256);
+    withInvalidAmount.lcia_factor_coverage.schema_version = 'lcia.method_factor_coverage.matrix.v2';
+    withInvalidAmount.lcia_factor_coverage.counts = {
+      matched: 200,
+      unmatched: 25,
+      invalid: 25,
+      unsupported_direction: 0,
+    };
+    withInvalidAmount.lcia_factor_coverage.by_method.forEach((method) => {
+      method.counts = { matched: 8, unmatched: 1, invalid: 1, unsupported_direction: 0 };
+    });
+    withInvalidAmount.lcia_factor_coverage.uncharacterized_evidence = {
+      artifact_url: 's3://private/release-evidence.json.zst',
+      artifact_format: 'lcia-coverage-replay-snapshot:v1',
+      artifact_sha256: 'e'.repeat(64),
+      record_count: 50,
+    };
+    assertEquals(validateLcaCalculationEvidence(withInvalidAmount, scope.manifest_sha256), {
+      ok: false,
+      error: 'lcia_factor_coverage_invalid_amount',
+    });
+    assertEquals(
+      await validateCalculationEvidenceForDataScope(
+        'public_plus_owner_draft',
+        'user-1',
+        withInvalidAmount,
+      ),
+      { ok: false, error: 'lcia_factor_coverage_invalid_amount' },
+    );
   },
 );

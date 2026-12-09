@@ -274,6 +274,9 @@ export type LcaCalculationEvidenceBinding = {
   lcia_factor_coverage: LciaFactorCoverageEvidence;
 };
 
+export type FatalLciaCoverageRejection =
+  'lcia_factor_coverage_unsupported_direction' | 'lcia_factor_coverage_invalid_amount';
+
 export type LcaCalculationEvidenceValidation =
   | { ok: true; evidence: LcaCalculationEvidence | null }
   | {
@@ -282,7 +285,8 @@ export type LcaCalculationEvidenceValidation =
         | 'calculation_evidence_missing'
         | 'calculation_evidence_scope_mismatch'
         | 'lcia_method_factor_source_invalid'
-        | 'lcia_factor_coverage_invalid';
+        | 'lcia_factor_coverage_invalid'
+        | FatalLciaCoverageRejection;
     };
 
 export type SnapshotProcessFilter = {
@@ -773,6 +777,23 @@ export async function validateCalculationEvidenceForDataScope(
   return validateLcaCalculationEvidence(raw, binding.manifest_sha256);
 }
 
+/**
+ * Separates fatal LCIA factor-coverage defects (`unsupported_direction > 0` or `invalid > 0`)
+ * from normal `unmatched > 0` gaps (such as valid directional elementary flows that carry no
+ * characterization factor in a given LCIA method).
+ */
+export function rejectFatalLciaCoverageGaps(
+  counts: LciaFactorCoverageCounts,
+): FatalLciaCoverageRejection | null {
+  if (counts.unsupported_direction > 0) {
+    return 'lcia_factor_coverage_unsupported_direction';
+  }
+  if (counts.invalid > 0) {
+    return 'lcia_factor_coverage_invalid_amount';
+  }
+  return null;
+}
+
 export function validateLcaCalculationEvidence(
   raw: unknown,
   expectedScopeManifestSha256: string,
@@ -804,6 +825,11 @@ export function validateLcaCalculationEvidence(
   const coverage = parseLciaFactorCoverageEvidence(evidence.lcia_factor_coverage);
   if (!coverage) {
     return { ok: false, error: 'lcia_factor_coverage_invalid' };
+  }
+
+  const fatalCoverageError = rejectFatalLciaCoverageGaps(coverage.counts);
+  if (fatalCoverageError) {
+    return { ok: false, error: fatalCoverageError };
   }
 
   return {

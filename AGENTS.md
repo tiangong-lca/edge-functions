@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-07
-lastReviewedCommit: 0cb3084d7bbda1bb2eee0fc608faddba9dac1f3e
-lastReviewedNote: 'Edge #628 eliminated N+1/payload over-fetching in verify_remote (omits json_ordered unless requested and never on versioned latest lookups, reuses latest when versions match, bounds lookup concurrency at 8), extracted injectable identity_center_webhook and identity_login_sync handlers with behavioral tests alongside expanded embedding_ft and LCA freshness coverage, removed unused tidasProcessToMarkdown dead copy, 5 zero-caller legacy _shared modules, decideLocalRole, and createAuthenticatedSupabaseClient, and deduplicated shared LCA artifact fetching into _shared/lca_artifact_fetch.ts.'
+lastReviewedAt: 2026-12-09
+lastReviewedCommit: 88b4a5b9349da2ea4f70403336ddc51bc1e323dd
+lastReviewedNote: 'Edge #631 separated fatal LCIA coverage gaps (unsupported_direction > 0, invalid > 0) from normal unmatched > 0 flows in _shared/lca_snapshot_scope.ts with unit tests in test/lca_snapshot_scope_test.ts; repo contract, branch rules, and wire schema lcia.method_factor_coverage.contract.v3 remain unchanged.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
