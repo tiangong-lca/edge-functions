@@ -37,8 +37,8 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-09
-lastReviewedCommit: 88b4a5b9349da2ea4f70403336ddc51bc1e323dd
+lastReviewedAt: 2026-12-10
+lastReviewedCommit: b24678b3885e1b8c1f2fd654509f0363d24d35e0
 lastReviewedNote: 'Edge #631 added unit proof in test/lca_snapshot_scope_test.ts that validateLcaCalculationEvidence and rejectFatalLciaCoverageGaps block unsupported_direction > 0 and invalid > 0 while admitting normal unmatched > 0 coverage.'
 related:
   - ../../AGENTS.md
