@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-09
-lastReviewedCommit: 88b4a5b9349da2ea4f70403336ddc51bc1e323dd
-lastReviewedNote: 'Edge #631 separated fatal LCIA coverage gaps (unsupported_direction > 0, invalid > 0) from normal unmatched > 0 flows in _shared/lca_snapshot_scope.ts while preserving lcia.method_factor_coverage.contract.v3 wire compatibility.'
+lastReviewedAt: 2026-12-10
+lastReviewedCommit: 23a69a9065eba8cb0168c6896680dc9d0b56e237
+lastReviewedNote: 'Edge #634 synced pinned lcia_static_cache bundle manifest and digest constants in _shared/lca_snapshot_scope.ts from 1.2.4 to 1.2.5 (matching tiangong-lca/data@5bf698d92 and worker#416); method_identity_manifest_sha256 and wire schemas remain unchanged.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
