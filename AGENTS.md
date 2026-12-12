@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-10
-lastReviewedCommit: b24678b3885e1b8c1f2fd654509f0363d24d35e0
-lastReviewedNote: 'Edge #631 separated fatal LCIA coverage gaps (unsupported_direction > 0, invalid > 0) from normal unmatched > 0 flows in _shared/lca_snapshot_scope.ts with unit tests in test/lca_snapshot_scope_test.ts; repo contract, branch rules, and wire schema lcia.method_factor_coverage.contract.v3 remain unchanged.'
+lastReviewedAt: 2026-12-12
+lastReviewedCommit: f9bfcd540a7eb26c6da10139924463709690ae2c
+lastReviewedNote: 'Edge #638 extends automatic validation to runtime, contract, tooling and test changes on dev and main. The isolated stack matrix and deployment permissions are unchanged.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
@@ -110,7 +110,7 @@ Keep these entry-level facts in `AGENTS.md`. Use `README.md` and `docs/agents/re
 - local serve command: `pnpm start`
 - required stack qualification: `pnpm qualify:stack` runs only on an owned Docker-enabled hosted Linux runner; source fixtures and local checks do not establish a hosted stack pass; every fixture network stays internal, and exact owned endpoint relays provide loopback-only host access with verified listener/resource cleanup
 - baseline local validation: non-mutating `pnpm lint` and canonical `pnpm check`
-- dependency-input and selected synthetic stack qualification PRs to `dev` and `main` reuse the secretless `CI` workflow; monitoring scope, security routing and remaining URL/toolchain pins are recorded in `docs/agents/repo-validation.md`
+- runtime, contract, test, tooling and dependency-input PRs to `dev` and `main` reuse the secretless `CI` workflow; monitoring scope, security routing and remaining URL/toolchain pins are recorded in `docs/agents/repo-validation.md`
 - `pnpm check` validates exact runtime versions, checks all enabled function/test roots through one bounded shared Deno graph, runs the Node contract tests, and executes the default Deno behavior tests plus one opt-in live Upstash test that remains ignored without explicit credentials
 - schema-boundary regression: `test/schema_boundary_contract_test.ts`
 - formatting fix command: `pnpm format`

@@ -10,22 +10,16 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - deno.json
-      - supabase/functions/deno.json
       - .nvmrc
       - .tool-versions
       - .prettierignore
       - .github/dependabot.yml
       - .github/workflows/**
-      - scripts/dependency-ci-contract.test.cjs
-      - scripts/toolchain-contract.test.cjs
-      - scripts/qualify-local-stack.cjs
-      - scripts/stack-qualification/**
-      - scripts/stack-*.test.cjs
-      - test/fixtures/stack-qualification/**
-      - test/fixtures/supabase-cli-*-functions-transport.json
-      - test/fixtures/supabase-edge-runtime-*-deno.json
-      - supabase/functions/_shared/portal_hmac.ts
-      - supabase/functions/_shared/portal_public_transport.ts
+      - supabase/functions/**
+      - supabase/config.toml
+      - contracts/**
+      - scripts/**
+      - test/**
   workflow_dispatch:
 
 permissions:
