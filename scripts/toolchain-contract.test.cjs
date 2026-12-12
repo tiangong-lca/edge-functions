@@ -55,8 +55,8 @@ test('keeps Supabase Edge Runtime-compatible Deno authoritative and auxiliary to
   assert.deepEqual(packageJson.engines, { node: '24.19.0', pnpm: '11.24.0' });
   assert.equal(packageJson.config.denoVersion, '2.1.4');
   assert.equal(packageJson.config.denoTypeScriptVersion, '5.6.2');
-  assert.equal(packageJson.config.supabaseCliVersion, '3.1.0');
-  assert.equal(packageJson.config.supabaseEdgeRuntimeVersion, '1.78.1');
+  assert.equal(packageJson.config.supabaseCliVersion, '3.5.0');
+  assert.equal(packageJson.config.supabaseEdgeRuntimeVersion, '1.80.0');
   assert.match(packageJson.devDependencies.prettier, /^\d+\.\d+\.\d+$/u);
   assert.match(packageJson.devDependencies.supabase, /^\d+\.\d+\.\d+$/u);
   assert.equal(packageJson.devDependencies.typescript, undefined);
@@ -142,7 +142,7 @@ test('pins the latest reviewed Edge-compatible runtime dependency graph', () => 
 
 test('binds the Supabase CLI image to reviewed Edge Runtime and Deno source evidence', () => {
   const packageJson = readJson('package.json');
-  const fixture = readJson('test/fixtures/supabase-edge-runtime-v1.78.1-deno.json');
+  const fixture = readJson('test/fixtures/supabase-edge-runtime-v1.80.0-deno.json');
 
   assert.equal(fixture.schemaVersion, 'supabase.edge-runtime-deno-source.v1');
   assert.equal(fixture.cli.version, packageJson.config.supabaseCliVersion);
@@ -163,13 +163,13 @@ test('binds the Supabase CLI image to reviewed Edge Runtime and Deno source evid
     [
       {
         repository: 'supabase/cli',
-        ref: 'v3.1.0',
+        ref: 'v3.5.0',
         path: 'apps/cli/src/shared/services/Dockerfile',
-        gitBlobSha: '2fc80e16fd69a9dc215bd20e0341c19409ef2d5c',
+        gitBlobSha: '9e83e5a56e036161d5bfdb2a5fba3a9654bc6382',
       },
       {
         repository: 'supabase/edge-runtime',
-        ref: 'v1.78.1',
+        ref: 'v1.80.0',
         path: 'deno/Cargo.toml',
         gitBlobSha: '7d9ff170f4a4ce3d82096705f9a97ee86984fb6b',
       },
