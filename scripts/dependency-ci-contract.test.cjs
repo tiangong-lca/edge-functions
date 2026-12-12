@@ -74,25 +74,18 @@ test('dependency PRs use the canonical secretless exact-head gate', () => {
   );
 });
 
-test('every selected stack input triggers the same canonical job and removal loses that coverage', () => {
+test('runtime, contract, tooling and test trees each trigger canonical CI on both targets', () => {
   const selected = [
-    ['scripts/qualify-local-stack.cjs', 'scripts/qualify-local-stack.cjs'],
-    ['scripts/stack-qualification/**', 'scripts/stack-qualification/startup.cjs'],
-    ['scripts/stack-*.test.cjs', 'scripts/stack-startup.test.cjs'],
-    ['test/fixtures/stack-qualification/**', 'test/fixtures/stack-qualification/portal.ts'],
-    [
-      'test/fixtures/supabase-cli-*-functions-transport.json',
-      'test/fixtures/supabase-cli-v2.121.0-functions-transport.json',
-    ],
-    [
-      'test/fixtures/supabase-edge-runtime-*-deno.json',
-      'test/fixtures/supabase-edge-runtime-v1.77.4-deno.json',
-    ],
-    ['supabase/functions/_shared/portal_hmac.ts', 'supabase/functions/_shared/portal_hmac.ts'],
-    [
-      'supabase/functions/_shared/portal_public_transport.ts',
-      'supabase/functions/_shared/portal_public_transport.ts',
-    ],
+    ['supabase/functions/**', 'supabase/functions/app_dataset_create/index.ts'],
+    ['supabase/functions/**', 'supabase/functions/_shared/auth.ts'],
+    ['supabase/functions/**', 'supabase/functions/_shared/portal_hmac.ts'],
+    ['supabase/functions/**', 'supabase/functions/_shared/portal_public_transport.ts'],
+    ['supabase/config.toml', 'supabase/config.toml'],
+    ['contracts/**', 'contracts/lca-study/contract.json'],
+    ['scripts/**', 'scripts/deno-check-all.cjs'],
+    ['scripts/**', 'scripts/qualify-local-stack.cjs'],
+    ['test/**', 'test/auth_test.ts'],
+    ['test/**', 'test/fixtures/stack-qualification/portal.ts'],
   ];
   for (const branch of ['dev', 'main'])
     for (const [pattern, input] of selected) {
@@ -164,23 +157,14 @@ test('all declared dependency graphs and Actions proposals trigger on dev and ma
   }
 });
 
-test('unrelated runtime, test and documentation changes add no automatic gate', () => {
-  for (const changed of [
-    'supabase/functions/app_dataset_create/index.ts',
-    'supabase/config.toml',
-    'scripts/deploy-function.cjs',
-    'test/auth_test.ts',
-    'README.md',
-    'docs/agents/repo-validation.md',
-    'scripts/deeper/stack-startup.test.cjs',
-    'scripts/stack-startup.test.cjs.bak',
-    'scripts/stack-qualification-other/startup.cjs',
-    'test/fixtures/other.json',
-    'test/fixtures/supabase-cli-v2.121.0-functions-transport.json.bak',
-    'supabase/functions/_shared/portal_other.ts',
-  ]) {
-    assert.equal(matchesPr(workflow, 'dev', [changed]), false, changed);
+test('documentation alone and other base branches stay outside the automatic gate', () => {
+  for (const changed of ['README.md', 'docs/agents/repo-validation.md', 'test.example.http']) {
+    for (const branch of ['dev', 'main']) {
+      assert.equal(matchesPr(workflow, branch, [changed]), false, changed);
+    }
   }
+  assert.equal(matchesPr(workflow, 'feature/other', ['test/auth_test.ts']), false);
+  assert.equal(matchesPr(workflow, 'dev', ['README.md', 'test/auth_test.ts']), true);
   assert.equal(matchesPr(workflow, 'feature/other', ['package.json']), false);
   assert.equal(matchesPr(workflow, 'dev', ['README.md', 'pnpm-lock.yaml']), true);
 });
