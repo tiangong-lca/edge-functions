@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-12
-lastReviewedCommit: f9bfcd540a7eb26c6da10139924463709690ae2c
-lastReviewedNote: 'Edge #638 extends automatic validation to runtime, contract, tooling and test changes on dev and main. The isolated stack matrix and deployment permissions are unchanged.'
+lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
+lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -296,11 +296,15 @@ Independent export changes require default-format/read-versus-enqueue tests, ter
 
 All-unit query reader changes must prove opaque task/calculation/method IDs and the observed non-RFC-variant build ID remain readable, including a numerical zero. Preserve rejection of missing IDs, snapshot or method mismatch, unsafe chunk paths and modified index/chunk bytes. The command-level fixture must bind its registered digest and reject a changed job ID before returning values.
 
-## CLI 3 major qualification (Edge #590)
+## Current CLI 3 qualification
 
-The selected CLI is 3.1.0 with its default Edge Runtime 1.78.1 and Postgres 17.11.0.018. The seven-day eligible stable lookup excludes newer releases still in cooldown. Its versioned runtime source retains Deno 2.1.4 / standalone TypeScript 5.6.2. A separately bound transport and runtime fixture records the exact CLI3 blobs; the four historical CLI2/runtime fixtures remain byte-identical.
+The current candidate uses CLI 3.5.0, Edge Runtime 1.80.0 and Postgres 17.12.0.006. The versioned Dockerfile and runtime sources bind Deno 2.1.4 and standalone TypeScript 5.6.2. CLI 3.6.0 had not completed the seven-day cooldown at the 2026-12-12 review. The existing CLI 2.121.0 control remains the independent baseline. The CLI 3.1.0 source and branch-response fixtures are retained byte-for-byte alongside the earlier controls. The CLI 3.5.0 branch-output fixture uses synthetic values and the reviewed raw-output handler. It is not a live Preview query. The hosted matrix must still verify the real binary, image, worker version, transport and exact resource cleanup before promotion.
 
-The normal two-variant hosted matrix now reads `test/fixtures/stack-qualification/cli3-case.json`: baseline is previously qualified CLI2.121.0 / Runtime1.77.4 / Postgres17.11.0.004, candidate is CLI3.1.0 / Runtime1.78.1 / Postgres17.11.0.018. Each actual installed binary, version, source, pulled image, native lifecycle, offline transport, JWT, cancellation and exact-owned cleanup proof remains required. A green matrix that still selects CLI2 does not qualify this major. No assertion, deadline, functional retry, public publisher or live-service permission changes.
+## Historical CLI 3 major qualification (Edge #590)
+
+The selected CLI was 3.1.0 with its default Edge Runtime 1.78.1 and Postgres 17.11.0.018. The seven-day eligible stable lookup excludes newer releases still in cooldown. Its versioned runtime source retains Deno 2.1.4 / standalone TypeScript 5.6.2. A separately bound transport and runtime fixture records the exact CLI3 blobs; the four historical CLI2/runtime fixtures remain byte-identical.
+
+The original two-variant hosted matrix used `test/fixtures/stack-qualification/cli3-case.json`: baseline is previously qualified CLI2.121.0 / Runtime1.77.4 / Postgres17.11.0.004, candidate is CLI3.1.0 / Runtime1.78.1 / Postgres17.11.0.018. Each actual installed binary, version, source, pulled image, native lifecycle, offline transport, JWT, cancellation and exact-owned cleanup proof remains required. A green matrix that still selects CLI2 does not qualify this major. No assertion, deadline, functional retry, public publisher or live-service permission changes.
 
 The removed `[inbucket]` section becomes `[local_smtp]` with all existing options retained. Deploy and Preview branch-list wrappers use the single attached `--remote=<exact-ref>` target, preserve the same project identities, import map and no-gateway-JWT contract, and retain every branch/expiry/clean-source acknowledgement. Deploy does not automatically consent to hosted writes; an authorized unattended operator must explicitly provide shell `SUPABASE_YES=1`. If a working-directory `.env`, `.env.local`, or `.env.<NODE_ENV>[.local]` defines `SUPABASE_YES`, shell consent is also rejected; remove that env-file definition first. Tests inject the spawn boundary with an empty environment and prove an explicit missing or failing mock has no real-client fallback. Cleanup retains its already guarded `--yes`. Preview branch-list parsing explicitly selects raw `--output json` arrays; the new CLI3 target-bearing `--output-format json` envelope is rejected. A real CLI3 probe against an owned loopback-only synthetic Management API confirms both encodings. All row identity/status/source and cleanup checks remain unchanged; no hosted project is queried. Tests use injected argument capture and an isolated nonexistent Docker socket, never persistent projects or credentials. Local config success is not a hosted stack pass or production deployment.
 

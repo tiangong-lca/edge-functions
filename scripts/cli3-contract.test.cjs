@@ -13,7 +13,7 @@ test('the CLI major matrix actually exercises the qualified old and proposed new
   const variants = json('test/fixtures/stack-qualification/cli3-case.json');
   assert.deepEqual(variants, {
     baseline: { cli: '2.121.0', runtime: '1.77.4', postgres: '17.11.0.004' },
-    candidate: { cli: '3.1.0', runtime: '1.78.1', postgres: '17.11.0.018' },
+    candidate: { cli: '3.5.0', runtime: '1.80.0', postgres: '17.12.0.006' },
   });
   const pkg = json('package.json');
   assert.equal(variants.candidate.cli, pkg.devDependencies.supabase);
@@ -142,7 +142,7 @@ test('an unavailable or failing explicit deploy mock cannot fall back to a real 
   }
 });
 
-test('the four historical source fixtures retain their reviewed exact bytes', () => {
+test('the historical source fixtures retain their reviewed exact bytes', () => {
   for (const [file, sha256] of [
     [
       'test/fixtures/supabase-cli-v2.116.0-functions-transport.json',
@@ -159,6 +159,18 @@ test('the four historical source fixtures retain their reviewed exact bytes', ()
     [
       'test/fixtures/supabase-edge-runtime-v1.77.4-deno.json',
       '0da3f9bcc2409cb1c63d5f430b273e74cd138f91219f033eadcb21c9dacb55fc',
+    ],
+    [
+      'test/fixtures/supabase-cli-v3.1.0-functions-transport.json',
+      '774d29a188867ea4bd773a260d7f01ca404fe02d5733e635fe5a6abe88eaf9d6',
+    ],
+    [
+      'test/fixtures/supabase-cli-v3.1.0-branches-output.json',
+      '87523809fe3c8480e6932a77397c0d7d2492474c4feaad86ebb15e6f9ea4c3c9',
+    ],
+    [
+      'test/fixtures/supabase-edge-runtime-v1.78.1-deno.json',
+      'cb319e8b9a027acc93e2752c3a702431ba216bece013d914c8ddcd9a19f9cd0d',
     ],
   ])
     assert.equal(crypto.createHash('sha256').update(read(file)).digest('hex'), sha256);

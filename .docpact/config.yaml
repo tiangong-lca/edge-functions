@@ -1,8 +1,8 @@
 version: 1
 layout: repo
 lastReviewedAt: '2026-12-12'
-lastReviewedCommit: 'f9bfcd540a7eb26c6da10139924463709690ae2c'
-lastReviewedNote: 'Edge #638 extends automatic validation to runtime, contract, tooling and test changes on dev and main. The isolated stack matrix and deployment permissions are unchanged.'
+lastReviewedCommit: '8a26e76afff7169f672aae9bd3a2af7e72411a0c'
+lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
