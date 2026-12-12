@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-10
-lastReviewedCommit: b24678b3885e1b8c1f2fd654509f0363d24d35e0
-lastReviewedNote: 'Edge #631 added unit proof in test/lca_snapshot_scope_test.ts that validateLcaCalculationEvidence and rejectFatalLciaCoverageGaps block unsupported_direction > 0 and invalid > 0 while admitting normal unmatched > 0 coverage.'
+lastReviewedAt: 2026-12-12
+lastReviewedCommit: f9bfcd540a7eb26c6da10139924463709690ae2c
+lastReviewedNote: 'Edge #638 extends automatic validation to runtime, contract, tooling and test changes on dev and main. The isolated stack matrix and deployment permissions are unchanged.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -106,7 +106,7 @@ Freeze regression must cover the Database clock as expiry authority, a host wall
 
 ## Dependency proposals and scoped CI
 
-The existing `CI` workflow runs on PRs to `dev` and `main` only when dependency manifests, toolchain selectors, Actions workflows, monitoring configuration/control tests or selected synthetic stack qualification inputs change. Stack inputs are the driver, its helper directory and Node test family, copied fixture/source manifests and the two actual imported Portal HMAC/transport helpers. Each such input receives the same single canonical job; unrelated runtime/test/docs paths stay outside this filter. Manual dispatch remains available. It checks out the exact PR head without persisted credentials and runs the same frozen install, `pnpm lint` and `pnpm check` commands. PR-number concurrency cancels superseded runs. Unrelated runtime or documentation PRs gain no extra automatic gate. There are no repository secrets, write permissions, privileged PR events, remote probes or deployments in this workflow. Same-repository origin is not trust; the gate grants no additional authority to bot or human authors. If intake or adoption logic needs bot identity, use the PR author, not the current event actor.
+The `CI` workflow validates PRs targeting `dev` and `main` when they change functions, Supabase configuration, contracts, scripts, tests, dependency manifests, toolchain selectors, Actions workflows or monitoring configuration. Documentation alone stays outside this gate. The separate local stack qualification workflow retains its narrower trigger list. Manual dispatch remains available. It checks out the exact PR head without persisted credentials and runs the same frozen install, `pnpm lint` and `pnpm check` commands. PR-number concurrency cancels superseded runs. There are no repository secrets, write permissions, privileged PR events, remote probes or deployments in this workflow. Same-repository origin is not trust; the gate grants no additional authority to bot or human authors. If intake or adoption logic needs bot identity, use the PR author, not the current event actor.
 
 Dependabot version proposals target `dev`: root npm developer tools on Tuesdays at 05:00, Deno imports at 05:20, and Actions at 05:40, all Asia/Shanghai. Seven-day version cooldowns, two npm/Deno PR slots and one Actions slot bound traffic. Minor/patch updates are grouped by ecosystem; majors remain individual proposals. No automatic merge or dependency upgrade is authorized by monitoring.
 

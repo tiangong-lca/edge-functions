@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-10
-lastReviewedCommit: 23a69a9065eba8cb0168c6896680dc9d0b56e237
-lastReviewedNote: 'Edge #634 synced pinned lcia_static_cache bundle manifest and digest constants in _shared/lca_snapshot_scope.ts from 1.2.4 to 1.2.5 (matching tiangong-lca/data@5bf698d92 and worker#416); method_identity_manifest_sha256 and wire schemas remain unchanged.'
+lastReviewedAt: 2026-12-12
+lastReviewedCommit: f9bfcd540a7eb26c6da10139924463709690ae2c
+lastReviewedNote: 'Edge #638 reviewed function and tooling coverage. Stack qualification keeps its independent trigger list.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -93,7 +93,7 @@ Data Product closure intent admits allocation v3, v4 and v5 and forwards an expl
 | `test.example.http` | stable | checked-in smoke request collection for local and remote routes |
 | `docs/operations/batch-write-waf-and-pgmq-guidance.md` | stable | operational guidance for Cloudflare WAF false-positive scoping on authenticated `app_dataset_*` writes and `pgmq` backlog backpressure pacing |
 | `.github/PULL_REQUEST_TEMPLATE/*.md` | stable | M2 branch-specific PR note shape for feature and promote flows |
-| `.github/dependabot.yml` and `.github/workflows/ci.yml` | stable | bounded dependency discovery and the existing secretless canonical gate for dependency/selected stack qualification input PRs; detailed scope and coverage limits live in the validation guide |
+| `.github/dependabot.yml` and `.github/workflows/ci.yml` | stable | bounded dependency discovery and the existing secretless canonical gate for runtime, contract, test, tooling and dependency changes; detailed scope and coverage limits live in the validation guide |
 
 Auth-probe destination selection is local by default: unqualified URLs must be loopback, while remote URLs require explicit target selection. The generic HTTP env example leaves the remote destination empty. Probe target flags are mutually exclusive; a missing selected endpoint and invalid or credential-bearing URL fail before dispatch. This does not alter the explicitly selected maintainer deployment project refs.
 

@@ -1,8 +1,8 @@
 version: 1
 layout: repo
-lastReviewedAt: '2026-12-10'
-lastReviewedCommit: 'b24678b3885e1b8c1f2fd654509f0363d24d35e0'
-lastReviewedNote: 'Edge #631 separated fatal LCIA coverage gaps (unsupported_direction > 0, invalid > 0) from normal unmatched > 0 flows in _shared/lca_snapshot_scope.ts with tests in test/lca_snapshot_scope_test.ts; ownership, routing, and coverage rules remain unchanged.'
+lastReviewedAt: '2026-12-12'
+lastReviewedCommit: 'f9bfcd540a7eb26c6da10139924463709690ae2c'
+lastReviewedNote: 'Edge #638 extends automatic validation to runtime, contract, tooling and test changes on dev and main. The isolated stack matrix and deployment permissions are unchanged.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
