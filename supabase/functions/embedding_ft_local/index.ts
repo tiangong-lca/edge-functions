@@ -6,6 +6,7 @@ import postgres from 'postgres';
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import {
   buildEmbeddingFtContentQuery,
+  writeEmbeddingFt,
   parseEmbeddingFtJobs,
   type EmbeddingFtJob as Job,
   type EmbeddingFtJobError,
@@ -271,7 +272,7 @@ async function generateEmbedding(text: string) {
  * Processes an embedding job.
  */
 async function processJob(job: Job) {
-  const { jobId, id, version, schema, table, contentFunction, embeddingColumn } = job;
+  const { jobId, id, version, schema, table, contentFunction } = job;
   const sql = getSql();
 
   // Log the id & version for traceability of each job
@@ -320,18 +321,10 @@ async function processJob(job: Job) {
 
   const embedding = await generateEmbedding(row.content);
 
-  const result = await sql`
-    update
-      ${sql(schema)}.${sql(table)}
-    set
-      ${sql(embeddingColumn)} = ${JSON.stringify(embedding)},
-      embedding_ft_at = now()
-    where
-      id = ${id} and version = ${version}
-  `;
+  const result = await writeEmbeddingFt(sql, job, row.content, embedding);
 
   if (result.count === 0) {
-    console.log('no rows affected - record not found or version changed, ACKing job', {
+    console.log('no rows affected - record missing or embedding input changed, ACKing job', {
       id,
       version,
       jobId,

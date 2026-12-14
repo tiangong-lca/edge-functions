@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-12
-lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
-lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-14
+lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
+lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md

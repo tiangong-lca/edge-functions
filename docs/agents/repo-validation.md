@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-12
-lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
-lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-14
+lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
+lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -151,6 +151,8 @@ Sources: [upstream Deno fetcher](https://github.com/dependabot/dependabot-core/b
 ### Embedding function-schema qualification
 
 For `embedding_ft` target updates, compare the closed target map with the current Database function catalog and exact composite-table signatures. Exercise all nine generated SQL targets, proving their function schema independently from the unchanged `public` source-table schema, identifier quoting and bound id/version parameters. Metadata and zero-row SQL compilation can qualify database binding without exposing row content or calling a model.
+
+For embedding writeback, use disposable local fixtures and synthetic vectors. Read one input, change the text under the same ID and version, write the successor vector, then complete the older job. Check that the stale write affects zero rows and the successor vector survives. Check a missing row, cleared text, an unchanged input and both rebuild functions without an accepted proposal. Roll back test writes. A zero-row acknowledgement alone does not establish that the current vector is ready.
 
 Never submit a fabricated or unrelated hosted job ID as a stale-job probe: the worker directly acknowledges with `pgmq.delete` and defers with `pgmq.set_vt`. Hosted end-to-end fixtures must own the exact queue messages they create. After deployment, bind the function version/source and verify actual consumer attempts, outcomes, the missing-function error class and dead-letter growth together. Existing queued jobs use normal policy; any dead-letter recovery needs separately verified eligibility, duplicate prevention, scoped operational evidence and preserved failure audit rows.
 

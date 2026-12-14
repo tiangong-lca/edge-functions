@@ -1,3 +1,4 @@
+import type postgres from 'postgres';
 import { z } from 'zod';
 
 // PostgreSQL's uuid type preserves the canonical 8-4-4-4-12 text shape but
@@ -150,5 +151,27 @@ export function buildEmbeddingFtContentQuery<TQuery>(
       ${sql(job.schema)}.${sql(job.table)} t
     where
       id = ${job.id} and version = ${job.version}
+  `;
+}
+
+// Recheck the same input function after inference. Rebuild jobs can read an
+// accepted proposal instead of extracted_md. Bind only a digest of the text.
+export async function writeEmbeddingFt(
+  sql: ReturnType<typeof postgres>,
+  job: EmbeddingFtJob,
+  content: string,
+  embedding: number[],
+) {
+  const target = embeddingFtFunctionTarget(job);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
+  const expected = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
+
+  return await sql`
+    update ${sql(job.schema)}.${sql(job.table)} as t
+    set ${sql(job.embeddingColumn)} = ${JSON.stringify(embedding)}, embedding_ft_at = now()
+    where t.id = ${job.id} and t.version = ${job.version}
+      and encode(sha256(convert_to(${sql(target.schema)}.${sql(target.function)}(t), 'UTF8')), 'hex') = ${expected}
   `;
 }

@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import {
   buildEmbeddingFtContentQuery,
+  writeEmbeddingFt,
   parseEmbeddingFtJobs,
   type EmbeddingFtJobError,
   type EmbeddingFtJob as Job,
@@ -372,7 +373,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
   let result;
 
   try {
-    result = await updateEmbeddingWithTimeouts(job, embedding);
+    result = await updateEmbeddingWithTimeouts(job, row.content, embedding);
   } catch (error) {
     const classified = classifyEmbeddingJobError(error);
 
@@ -398,7 +399,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
   });
 
   if (result.count === 0) {
-    console.log('no rows affected - record not found or version changed, ACKing job', {
+    console.log('no rows affected - record missing or embedding input changed, ACKing job', {
       id,
       version,
       jobId,
@@ -427,8 +428,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
   return { status: 'completed' };
 }
 
-async function updateEmbeddingWithTimeouts(job: Job, embedding: number[]) {
-  const { id, version, schema, table, embeddingColumn } = job;
+async function updateEmbeddingWithTimeouts(job: Job, content: string, embedding: number[]) {
   const sql = getSql();
 
   return await sql.begin(async (transaction) => {
@@ -443,15 +443,7 @@ async function updateEmbeddingWithTimeouts(job: Job, embedding: number[]) {
       select set_config('statement_timeout', ${DB_UPDATE_STATEMENT_TIMEOUT}, true)
     `;
 
-    return await tx`
-      update
-        ${tx(schema)}.${tx(table)}
-      set
-        ${tx(embeddingColumn)} = ${JSON.stringify(embedding)},
-        embedding_ft_at = now()
-      where
-        id = ${id} and version = ${version}
-    `;
+    return await writeEmbeddingFt(tx, job, content, embedding);
   });
 }
 
