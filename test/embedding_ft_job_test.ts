@@ -155,6 +155,8 @@ Deno.test('embedding_ft rejects arbitrary schema, table, function, and column id
   for (const unsafe of [
     { ...job('flows'), schema: 'private' },
     { ...job('contacts'), table: 'profiles' },
+    { ...job('contacts'), contentFunction: 'constructor' },
+    { ...job('contacts'), table: 'toString', contentFunction: 'name' },
     { ...job('contacts'), contentFunction: 'pg_read_file' },
     { ...job('contacts'), embeddingColumn: 'json' },
   ]) {
