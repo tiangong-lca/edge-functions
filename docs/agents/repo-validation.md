@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-14
-lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
-lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
+lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
+lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -361,3 +361,5 @@ For V5 changes run `test/study_advanced_contract_test.ts`, `test/study_advanced_
 `test/result_query_v2_test.ts` covers `final_current`: one actor-scoped bounded RPC, no reader/service I/O, explicit null publication, strict three-field projection, auth rejection, unexpected fields/formats, sanitized errors and no-store responses. Database #970 owns active-publication filtering. Platform #1493 consumes this mode and pins downloads separately. Local proof does not imply deployed catalog availability.
 
 Result-library history coverage in `test/result_query_v2_test.ts` verifies bounded/cursor-validated actor-only history forwarding, withdrawn-row rejection, omitted-current download selection, exact resolved-ID recheck after signing and withdrawal during signing. Run the canonical full gate; Database rollback fixtures independently prove SQL state/grant behavior.
+
+For `dev_process_embedding_recovery`, run the focused synthetic Deno controls in `test/dev_process_embedding_recovery_test.ts`, the deploy and pinned-project contract in `scripts/cli3-contract.test.cjs`, followed by `pnpm lint` and `pnpm check`. Prove Main and non-Dev refusal, default-off/expired configuration, distinct dedicated service/guard keys, the exact 44-member manifest bound, per-record source and actual input drift, pilot admission, 1024 finite nonzero vector output, duplicate HTTP inference exclusion and empty-vector writeback. The DB adapter has read-only duplicate checks and no queue mutation. Real Dev SQL, transaction concurrency, IAM identity, deployed byte comparison, model output and the actual pilot plus remaining 43 readbacks require their own operational evidence. Synthetic passes do not establish hosted recovery.

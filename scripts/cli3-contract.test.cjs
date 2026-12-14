@@ -87,6 +87,8 @@ test('ordinary deploy keeps explicit targets, import map and JWT policy without 
     ['dev', 'portal_r0_hmac_verify_v1'],
     ['dev', 'embedding_ft_local'],
     ['main', 'embedding_ft_local'],
+    ['main', 'dev_process_embedding_recovery'],
+    ['main', 'embedding_ft', 'dev_process_embedding_recovery'],
     ['dev', 'synthetic_one', 'embedding_ft_local'],
     ['dev', 'antchain_sign_request'],
     ['main', 'antchain_request_process_data'],
@@ -101,6 +103,33 @@ test('ordinary deploy keeps explicit targets, import map and JWT policy without 
     .readdirSync(path.join(root, 'supabase', 'functions'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name.startsWith('antchain_'));
   assert.deepEqual(antchainDirs, []);
+});
+
+test('temporary process recovery pins the same nonsecret Dev project and stays off Main', () => {
+  const source = fs.readFileSync(
+    path.join(root, 'supabase/functions/_shared/dev_process_embedding_recovery.ts'),
+    'utf8',
+  );
+  const settings = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.ok(source.includes(`DEV44_PROJECT_REF = '${settings.config.supabaseProjectRefDev}'`));
+  assert.ok(!source.includes(settings.config.supabaseProjectRefMain));
+  const db = fs.readFileSync(
+    path.join(root, 'supabase/functions/_shared/dev_process_embedding_recovery_db.ts'),
+    'utf8',
+  );
+  const entry = fs.readFileSync(
+    path.join(root, 'supabase/functions/dev_process_embedding_recovery/index.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    db,
+    /pgmq\.(?:send|delete|set_vt)|util\.(?:process_embeddings|enqueue_pending_embeddings)/u,
+  );
+  assert.doesNotMatch(
+    entry,
+    /env\('(?:AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|SAGEMAKER_ENDPOINT_NAME|SERVICE_API_KEY)'\)/u,
+  );
+  assert.ok(entry.includes('maxAttempts: 1'));
 });
 
 test('an unavailable or failing explicit deploy mock cannot fall back to a real client', () => {
