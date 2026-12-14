@@ -42,8 +42,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-14
-lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
-lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
+lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
+lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md

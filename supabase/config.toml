@@ -176,6 +176,10 @@ verify_jwt = false
 [functions.dispatch_portal_index_notifications]
 verify_jwt = false
 
+# This bounded temporary Dev route authenticates service and recovery guard keys.
+[functions.dev_process_embedding_recovery]
+verify_jwt = false
+
 [analytics]
 enabled = false
 port = 54327

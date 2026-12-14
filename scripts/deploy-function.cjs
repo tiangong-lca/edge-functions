@@ -20,6 +20,11 @@ function main(options = {}) {
     return 1;
   }
 
+  if (target !== 'dev' && functionNames.includes('dev_process_embedding_recovery')) {
+    console.error('Process embedding recovery is available only on Dev.');
+    return 1;
+  }
+
   if (functionNames.includes(disposableR0Function)) {
     console.error('Disposable Portal R0 can only use the dedicated Preview/test deploy guard.');
     return 1;

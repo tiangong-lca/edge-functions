@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-14
-lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
-lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
+lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
+lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -451,3 +451,11 @@ Both guarded and ordinary saves validate a Model declaring `parent.jsonTg.result
 Save and delete retain known database business codes: missing Model/result is HTTP 404, version conflict 409, invalid plan 400, missing authentication 401 and forbidden 403. Unknown persistence errors are HTTP 500. Public details contain only validated exact dataset identifiers/versions; raw database messages and detail text are not returned. Success payloads and actor-bound RPC execution are unchanged.
 
 `final_history` delegates through the actor-only `api.qry_final_result_publication_history` with bounded keyset pagination. It exposes release identity/version/date/status/formats only, excludes the current head and never walks dataset dependencies. Withdrawn releases are omitted from public history. History does not enable historical numeric queries.
+
+`dev_process_embedding_recovery` is an explicitly temporary Dev operator route. The deploy wrapper refuses Main and runtime admission requires the exact Dev Supabase URL plus a matching Dev database target. Configuration is default-off, expires within a day and binds exactly 44 distinct process versions and original failure identities to a canonical manifest digest. A dedicated `DEV44_SERVICE_API_KEY` is passed explicitly to the existing service authenticator. An independent `DEV44_RECOVERY_GUARD` is also required. No generic service or AWS credential fallback is available.
+
+The private operator configuration contains the manifest header. `DEV44_RECOVERY_ENTRIES_1` through `_4` contain exactly eleven reviewed entries each, with source/input hashes and original failure metadata. Each part is bounded to 16 KiB. The full canonical manifest digest covers the concatenated entries in increasing numeric failure-ID order. Requests identify one approved failure, an operation ID and recover/readback mode. The route reads the actual original failure record, actual API input and exact Process preimage, then uses only `DEV44_*` SageMaker credentials. It does not send, acknowledge, defer or select queue work. Metadata-only duplicate reads of the queue and pending table guard the approved process. Existing unrelated Flow work has no mutation path through this function. The source operation is limited to the approved vector and its timestamp.
+
+A dedicated transaction lock serializes this temporary recovery lane, with a second lock on the failure identity. Source and failure rows stay locked during the bounded inference. This is a scoped exception to the ordinary worker's lock-free inference. The conditional update repeats the source and actual input digest guards and requires an empty vector. Existing vectors stop further inference. The pilot stage permits only the selected pilot. Remaining-stage requests verify the independently recorded pilot vector digest, timestamp and unchanged source before inference. Readback observes state without model calls. Response loss requires reconciliation of the private intent and vector evidence, and does not establish permission to repeat a failed inference.
+
+The operator must retain a private exclusive intent before dispatch and preserve the receipt, manifest, deployment identity and readback. Only aggregate counts belong in public delivery records. No real dataset identities or payloads belong in the repository. Remove or disable the temporary Dev route and its dedicated configuration after acceptance. Source merge does not activate it in a hosted environment.

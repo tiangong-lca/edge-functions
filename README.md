@@ -23,9 +23,9 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-12-12
-lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
-lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-14
+lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
+lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 ---
 
 # TianGong-LCA-Edge-Functions
@@ -41,6 +41,8 @@ Review note, 2026-08-31: Edge #361 replaces 52 unversioned direct Functions JS t
 - Local serve command: `pnpm start`
 
 Database clients default RPC calls to the exposed `api` schema. Direct table access always selects `public` explicitly and is restricted to the nine core entity tables; internal worker, identity, review, LCA, TIDAS, and Data Product state is available only through database-engine capability façades.
+
+The temporary `dev_process_embedding_recovery` route is default-off and Dev-only. Its operator scope and dedicated manifest/credential boundary are recorded in [runtime architecture](docs/agents/repo-architecture.md) and [validation](docs/agents/repo-validation.md).
 
 ## AI Docs Entry
 
