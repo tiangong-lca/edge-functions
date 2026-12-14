@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-14
-lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
-lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: a4a55a3f689ccc4a29257c5e9b311e28f034ba76
+lastReviewedNote: 'Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -362,4 +362,4 @@ For V5 changes run `test/study_advanced_contract_test.ts`, `test/study_advanced_
 
 Result-library history coverage in `test/result_query_v2_test.ts` verifies bounded/cursor-validated actor-only history forwarding, withdrawn-row rejection, omitted-current download selection, exact resolved-ID recheck after signing and withdrawal during signing. Run the canonical full gate; Database rollback fixtures independently prove SQL state/grant behavior.
 
-For `dev_process_embedding_recovery`, run the focused synthetic Deno controls in `test/dev_process_embedding_recovery_test.ts`, the deploy and pinned-project contract in `scripts/cli3-contract.test.cjs`, followed by `pnpm lint` and `pnpm check`. Prove Main and non-Dev refusal, default-off/expired configuration, distinct dedicated service/guard keys, the exact 44-member manifest bound, per-record source and actual input drift, pilot admission, 1024 finite nonzero vector output, duplicate HTTP inference exclusion and empty-vector writeback. The DB adapter has read-only duplicate checks and no queue mutation. Real Dev SQL, transaction concurrency, IAM identity, deployed byte comparison, model output and the actual pilot plus remaining 43 readbacks require their own operational evidence. Synthetic passes do not establish hosted recovery.
+For `dev_process_embedding_recovery`, run the focused synthetic Deno controls in `test/dev_process_embedding_recovery_test.ts`, the deploy and pinned-project contract in `scripts/cli3-contract.test.cjs`, followed by `pnpm lint` and `pnpm check`. Prove Main and non-Dev refusal, default-off/expired configuration, distinct dedicated service/guard keys, the exact 44-member manifest bound, per-record source and actual input drift, pilot admission, 1024 finite nonzero vector output, duplicate HTTP inference exclusion and empty-vector writeback. Exercise the pinned driver against synthetic PostgreSQL rows with equal microseconds, one-microsecond drift and a null prior vector timestamp. Only exact matches may update. The DB adapter has read-only duplicate checks and no queue mutation. Real Dev SQL, transaction concurrency, IAM identity, deployed byte comparison, model output and the actual pilot plus remaining 43 readbacks require their own operational evidence. Synthetic passes do not establish hosted recovery.

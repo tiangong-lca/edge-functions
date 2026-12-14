@@ -363,3 +363,43 @@ Deno.test('Invalid model output and changed write input never complete a recover
     error: 'RECOVERY_UNAVAILABLE',
   });
 });
+
+Deno.test(
+  'Guarded SQL binds both timestamps as text before PostgreSQL parses microseconds',
+  async () => {
+    const adapter = await Deno.readTextFile(
+      new URL(
+        '../supabase/functions/_shared/dev_process_embedding_recovery_db.ts',
+        import.meta.url,
+      ),
+    );
+    assert(
+      adapter.includes(
+        'p.embedding_ft_at is not distinct from ${entry.embeddingFtAt}::text::timestamptz',
+      ),
+    );
+    assert(adapter.includes('p.modified_at=${entry.modifiedAt}::text::timestamptz'));
+  },
+);
+
+Deno.test(
+  'Non-null embedding timestamp preserves microseconds and rejects drift before inference',
+  async () => {
+    for (const [observed, accepted] of [
+      ['2026-12-13 23:00:00.123456+00', true],
+      ['2026-12-13 23:00:00.123457+00', false],
+      ['2026-12-13 23:00:00.123+00', false],
+      [null, false],
+    ] as const) {
+      const f = await fixture();
+      const entry = f.entries[0];
+      entry.embeddingFtAt = timestamp;
+      f.sources.get(entry.failureId)!.entry.embeddingFtAt = observed;
+      f.config.manifestSha256 = await recoverySha256(canonicalRecoveryJson(f.config.manifest));
+      f.refresh();
+      assertEquals((await f.handler(f.request())).status, accepted ? 200 : 409);
+      assertEquals(f.counts().inference, accepted ? 1 : 0);
+      assertEquals(f.counts().writes, accepted ? 1 : 0);
+    }
+  },
+);

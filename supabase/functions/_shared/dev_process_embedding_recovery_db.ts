@@ -82,12 +82,14 @@ export function devRecoveryDatabase(env: RecoveryEnvironment): RecoveryDatabase 
             return { ...row, entry: expected } as RecoverySource;
           },
           async write(entry, vector) {
+            // postgres.js serializes inferred timestamptz parameters through Date.
+            // Bind the original text so PostgreSQL compares all six fractional digits.
             const rows = await sql`
               update public.processes p set embedding_ft=${JSON.stringify(vector)}::extensions.vector,embedding_ft_at=clock_timestamp()
               where p.id=${entry.id}::uuid and p.version=${entry.version} and p.xmin::text=${entry.rowXmin}
                 and p.state_code=100 and p.model_id is null and p.json=p.json_ordered::jsonb
-                and p.embedding_ft is null and p.embedding_ft_at is not distinct from ${entry.embeddingFtAt}::timestamptz
-                and p.modified_at=${entry.modifiedAt}::timestamptz and p.rule_verification is not distinct from ${entry.ruleVerification}::boolean
+                and p.embedding_ft is null and p.embedding_ft_at is not distinct from ${entry.embeddingFtAt}::text::timestamptz
+                and p.modified_at=${entry.modifiedAt}::text::timestamptz and p.rule_verification is not distinct from ${entry.ruleVerification}::boolean
                 and encode(sha256(convert_to(p.json_ordered::text,'UTF8')),'hex')=${entry.bodySha256}
                 and encode(sha256(convert_to(p.user_id::text,'UTF8')),'hex')=${entry.ownerSha256}
                 and encode(sha256(convert_to(p.extracted_md,'UTF8')),'hex')=${entry.mdSha256}
