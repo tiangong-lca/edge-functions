@@ -1,8 +1,8 @@
 version: 1
 layout: repo
 lastReviewedAt: '2026-12-14'
-lastReviewedCommit: '0b7ddcf76669eac811ef4b60daace2a11f4c6929'
-lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: 'a4a55a3f689ccc4a29257c5e9b311e28f034ba76'
+lastReviewedNote: 'Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
