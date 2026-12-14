@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-12
-lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
-lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-14
+lastReviewedCommit: 133f20e7ec22b6d77526fa81cbe3cbfeae93e2ae
+lastReviewedNote: 'Edge #644 reviewed same-version embedding updates. The seven tables, nine input functions, authentication, connection limits and deployment boundaries stay unchanged.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -261,6 +261,8 @@ All seven Hybrid endpoints are thin route configurations over one shared handler
 The queue message `schema` identifies the source table and remains `public` for every supported job. It is independent of the reviewed function target schema: seven normal input helpers are in `api`, while the two guarded derivative helpers remain in `private`. The SQL builder quotes each function schema/name and source table schema/name separately; schema relocation never authorizes a request-supplied target or a public compatibility alias.
 
 Each `embedding_ft` Edge isolate processes one `SERVICE_API_KEY`-authenticated batch (`1..50` jobs) sequentially, so its Postgres.js client is intentionally capped at one connection, closes after 20 idle seconds, and has a 300-second maximum lifetime; each request registers a reject-on-`beforeunload` watcher and removes the listener in `finally`. The `embedding-ft-edge` application name makes aggregate connection evidence auditable without exposing row identities. A wider default pool or an unbounded idle lifetime can multiply retained connections across isolates and must not be used to accelerate database-owned queue backfill. `embedding_ft_local` fails closed outside explicit loopback local runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) and enforces `SERVICE_API_KEY` plus the same allowlisted job/SQL contract; retired `antchain_*` functions are removed from `supabase/functions/`, and `scripts/deploy-function.cjs` blocks `portal_r0_hmac_verify_v1`, `embedding_ft_local`, and `antchain_*`.
+
+Both embedding workers hash the exact UTF-8 text sent for inference. At writeback the conditional update checks ID, version and the current digest from the same allowlisted SQL function, including the two functions that read accepted rebuild proposals. No database lock spans inference. Missing or changed input yields a zero-row acknowledgement. A later projection must still have its own delivery. This check cannot repair earlier stale vectors or coordinate a change of model.
 
 Flow, Process and LifecycleModel extraction reads the current ordered body and PostgreSQL row version in one PostgREST query. Both the queue worker and the three compatibility Webhooks apply deterministic output to the exact ID, dataset version and observed `xmin`. A concurrent edit or metadata update causes a fresh read; sustained contention leaves a queue delivery available for its existing retry policy. The Webhooks use only the event identity. The worker acknowledges only its claimed message IDs and counts actual removals.
 
