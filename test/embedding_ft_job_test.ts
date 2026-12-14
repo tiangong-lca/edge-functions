@@ -3,6 +3,7 @@ import { assertEquals, assertStringIncludes, assertThrows } from 'jsr:@std/asser
 import {
   allowedEmbeddingFtTables,
   buildEmbeddingFtContentQuery,
+  writeEmbeddingFt,
   embeddingFtFunctionTarget,
   EmbeddingFtJobError,
   MAX_EMBEDDING_FT_BATCH_SIZE,
@@ -190,6 +191,43 @@ Deno.test(
         `quoted:${table}`,
       ]);
       assertEquals(query.values.slice(4), [parsed.id, parsed.version]);
+    }
+  },
+);
+
+Deno.test(
+  'embedding writes bind the original UTF-8 input digest to the selected function',
+  async () => {
+    const text = '年供应量\nA';
+    for (const { table, contentFunction, schema } of EXPECTED_TARGETS) {
+      const [target] = parseEmbeddingFtJobs([job(table, contentFunction)]);
+      const queries: Array<{ sql: string; params: unknown[] }> = [];
+      const capture = ((s: string | TemplateStringsArray, ...values: unknown[]) => {
+        if (typeof s === 'string') return { quoted: '"' + s + '"' };
+        const params: unknown[] = [];
+        const sql = s.reduce((q, part, i) => {
+          const v = values[i - 1];
+          const token =
+            typeof v === 'object' && v && 'quoted' in v ? v.quoted : '$' + params.push(v);
+          return q + token + part;
+        });
+        queries.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+        return Promise.resolve({ count: 0 });
+      }) as unknown as Parameters<typeof writeEmbeddingFt>[0];
+
+      const result = await writeEmbeddingFt(capture, target, text, [0, 1]);
+      assertEquals(result.count, 0);
+      assertEquals(queries, [
+        {
+          sql: `update "public"."${table}" as t set "embedding_ft" = $1, embedding_ft_at = now() where t.id = $2 and t.version = $3 and encode(sha256(convert_to("${schema}"."${contentFunction}"(t), 'UTF8')), 'hex') = $4`,
+          params: [
+            '[0,1]',
+            target.id,
+            target.version,
+            '8cd148c865867cadf563d72612c92e68b18ac39aaa3246d095169dd823542853',
+          ],
+        },
+      ]);
     }
   },
 );

@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-12
-lastReviewedCommit: 8a26e76afff7169f672aae9bd3a2af7e72411a0c
-lastReviewedNote: 'Edge #641 reviewed the eligible CLI 3.5.0 and runtime 1.80.0 sources. The existing Deno 2.1.4 compiler and independent control are preserved. Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-14
+lastReviewedCommit: a4a55a3f689ccc4a29257c5e9b311e28f034ba76
+lastReviewedNote: 'Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -151,6 +151,8 @@ Sources: [upstream Deno fetcher](https://github.com/dependabot/dependabot-core/b
 ### Embedding function-schema qualification
 
 For `embedding_ft` target updates, compare the closed target map with the current Database function catalog and exact composite-table signatures. Exercise all nine generated SQL targets, proving their function schema independently from the unchanged `public` source-table schema, identifier quoting and bound id/version parameters. Metadata and zero-row SQL compilation can qualify database binding without exposing row content or calling a model.
+
+For embedding writeback, use disposable local fixtures and synthetic vectors. Read one input, change the text under the same ID and version, write the successor vector, then complete the older job. Check that the stale write affects zero rows and the successor vector survives. Check a missing row, cleared text, an unchanged input and both rebuild functions without an accepted proposal. Roll back test writes. A zero-row acknowledgement alone does not establish that the current vector is ready.
 
 Never submit a fabricated or unrelated hosted job ID as a stale-job probe: the worker directly acknowledges with `pgmq.delete` and defers with `pgmq.set_vt`. Hosted end-to-end fixtures must own the exact queue messages they create. After deployment, bind the function version/source and verify actual consumer attempts, outcomes, the missing-function error class and dead-letter growth together. Existing queued jobs use normal policy; any dead-letter recovery needs separately verified eligibility, duplicate prevention, scoped operational evidence and preserved failure audit rows.
 
@@ -359,3 +361,5 @@ For V5 changes run `test/study_advanced_contract_test.ts`, `test/study_advanced_
 `test/result_query_v2_test.ts` covers `final_current`: one actor-scoped bounded RPC, no reader/service I/O, explicit null publication, strict three-field projection, auth rejection, unexpected fields/formats, sanitized errors and no-store responses. Database #970 owns active-publication filtering. Platform #1493 consumes this mode and pins downloads separately. Local proof does not imply deployed catalog availability.
 
 Result-library history coverage in `test/result_query_v2_test.ts` verifies bounded/cursor-validated actor-only history forwarding, withdrawn-row rejection, omitted-current download selection, exact resolved-ID recheck after signing and withdrawal during signing. Run the canonical full gate; Database rollback fixtures independently prove SQL state/grant behavior.
+
+For `dev_process_embedding_recovery`, run the focused synthetic Deno controls in `test/dev_process_embedding_recovery_test.ts`, the deploy and pinned-project contract in `scripts/cli3-contract.test.cjs`, followed by `pnpm lint` and `pnpm check`. Prove Main and non-Dev refusal, default-off/expired configuration, distinct dedicated service/guard keys, the exact 44-member manifest bound, per-record source and actual input drift, pilot admission, 1024 finite nonzero vector output, duplicate HTTP inference exclusion and empty-vector writeback. Exercise the pinned driver against synthetic PostgreSQL rows with equal microseconds, one-microsecond drift and a null prior vector timestamp. Only exact matches may update. The DB adapter has read-only duplicate checks and no queue mutation. Real Dev SQL, transaction concurrency, IAM identity, deployed byte comparison, model output and the actual pilot plus remaining 43 readbacks require their own operational evidence. Synthetic passes do not establish hosted recovery.
