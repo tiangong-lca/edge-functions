@@ -23,9 +23,9 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-12-14
-lastReviewedCommit: 0b7ddcf76669eac811ef4b60daace2a11f4c6929
-lastReviewedNote: 'Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-15
+lastReviewedCommit: cf077f3c960b2ce35e8ac4e0c429941952a4cfb7
+lastReviewedNote: 'Edge #666 reviewed the separate Dev Flow route, exact manifest membership, atomic acknowledgement and deployment guard. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 ---
 
 # TianGong-LCA-Edge-Functions
@@ -43,6 +43,8 @@ Review note, 2026-08-31: Edge #361 replaces 52 unversioned direct Functions JS t
 Database clients default RPC calls to the exposed `api` schema. Direct table access always selects `public` explicitly and is restricted to the nine core entity tables; internal worker, identity, review, LCA, TIDAS, and Data Product state is available only through database-engine capability façades.
 
 The temporary `dev_process_embedding_recovery` route is default-off and Dev-only. Its operator scope and dedicated manifest/credential boundary are recorded in [runtime architecture](docs/agents/repo-architecture.md) and [validation](docs/agents/repo-validation.md).
+
+The separate `dev_flow_embedding_recovery` route accepts a single reviewed public Flow version on Dev. It is disabled until an authorized operator supplies the short-lived manifest configuration, exclusion hashes and independent authentication. Keep credentials and evidence out of the repository. See the [Flow recovery contract](docs/agents/repo-architecture.md#dev-flow-embedding-recovery) before any operation.
 
 ## AI Docs Entry
 
@@ -545,7 +547,7 @@ Use `pnpm format` only when you intend to rewrite files with Prettier.
 pnpm check
 ```
 
-This canonical gate validates exact runtime versions, one bounded shared Deno graph, Node contract tests, and default Deno behavior tests, reporting their actual inventory and test counts; the one credentialed live Upstash test is ignored unless explicitly selected. The retired `antchain_*` functions, generic non-FT embedding worker, and LLM summary webhooks are no longer part of the source inventory (and `antchain_*` remains blocked by both `scripts/deno-check-all.cjs` and `scripts/deploy-function.cjs`); the deterministic `embedding_ft` family remains active (`SERVICE_API_KEY` only, `1..50` jobs/batch), and `embedding_ft_local` fails closed outside explicit local loopback runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) with `SERVICE_API_KEY`.
+This canonical gate validates exact runtime versions, bounded shared Deno graph batches, Node contract tests, and default Deno behavior tests, reporting their actual inventory and test counts; the live Upstash and local Flow recovery driver tests require explicit fixtures. The retired `antchain_*` functions, generic non-FT embedding worker, and LLM summary webhooks are no longer part of the source inventory (and `antchain_*` remains blocked by both `scripts/deno-check-all.cjs` and `scripts/deploy-function.cjs`); the deterministic `embedding_ft` family remains active (`SERVICE_API_KEY` only, `1..50` jobs/batch), and `embedding_ft_local` fails closed outside explicit local loopback runs (`EMBEDDING_FT_LOCAL_ENABLED=true`) with `SERVICE_API_KEY`.
 
 3. Run minimal checks for affected files when you need scoped verification during iteration:
 

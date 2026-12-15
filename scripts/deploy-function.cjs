@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 const validTargets = new Set(['dev', 'main']);
 const disposableR0Function = 'portal_r0_hmac_verify_v1';
+const devOnlyFunctions = new Set(['dev_process_embedding_recovery', 'dev_flow_embedding_recovery']);
 const localOnlyFunctions = new Set(['embedding_ft_local']);
 const disabledFunctionPrefixes = ['antchain_'];
 
@@ -20,8 +21,8 @@ function main(options = {}) {
     return 1;
   }
 
-  if (target !== 'dev' && functionNames.includes('dev_process_embedding_recovery')) {
-    console.error('Process embedding recovery is available only on Dev.');
+  if (target !== 'dev' && functionNames.some((name) => devOnlyFunctions.has(name))) {
+    console.error('Temporary embedding recovery is available only on Dev.');
     return 1;
   }
 
