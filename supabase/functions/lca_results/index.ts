@@ -7,16 +7,25 @@ import { callLcaReadResultProjectionRpc } from '../_shared/db_rpc/lca_results.ts
 import { supabaseAuthClient, supabaseClient } from '../_shared/supabase_client.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-type ResultLookupBody = { result_id?: string };
+type ResultLookupBody = { result_id?: string; download?: boolean };
+import {
+  historicalDownload,
+  historicalError,
+  type HistoricalClient,
+} from '../_shared/lca_historical_read.ts';
 
 type HandlerDependencies = {
   authenticate?: typeof authenticateRequest;
+  storageClient?: HistoricalClient;
+  trustedStorageUrl?: string;
   client?: Parameters<typeof callLcaReadResultProjectionRpc>[0];
 };
 
 export function createLcaResultsHandler({
   authenticate = authenticateRequest,
   client = supabaseClient,
+  storageClient = supabaseClient,
+  trustedStorageUrl,
 }: HandlerDependencies = {}) {
   return async (req: Request) => {
     if (req.method === 'OPTIONS') {
@@ -53,6 +62,21 @@ export function createLcaResultsHandler({
 
     if (!UUID_RE.test(resultId)) {
       return json({ error: 'invalid_result_id' }, 400);
+    }
+
+    const queryDownload = new URL(req.url).searchParams.get('download');
+    if (
+      (queryDownload !== null && queryDownload !== 'true' && queryDownload !== 'false') ||
+      (body?.download !== undefined && typeof body.download !== 'boolean')
+    )
+      return historicalError(400);
+    if (body?.download === true || queryDownload === 'true') {
+      return await historicalDownload(
+        { rpc: client.rpc.bind(client), storage: storageClient.storage },
+        userId,
+        resultId,
+        trustedStorageUrl,
+      );
     }
 
     const projection = await callLcaReadResultProjectionRpc(client, {
