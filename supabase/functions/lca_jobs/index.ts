@@ -9,107 +9,126 @@ import { supabaseAuthClient, supabaseClient } from '../_shared/supabase_client.t
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type JobLookupBody = { job_id?: string };
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
-  }
+type HandlerDependencies = {
+  authenticate?: typeof authenticateRequest;
+  client?: Parameters<typeof callLcaReadJobProjectionRpc>[0];
+};
 
-  const authResult = await authenticateRequest(req, {
-    authClient: supabaseAuthClient,
-    allowedMethods: [AuthMethod.JWT],
-  });
+export function createLcaJobsHandler({
+  authenticate = authenticateRequest,
+  client = supabaseClient,
+}: HandlerDependencies = {}) {
+  return async (req: Request) => {
+    if (req.method === 'OPTIONS') {
+      return new Response('ok', { headers: corsHeaders });
+    }
 
-  if (!authResult.isAuthenticated) {
-    return authResult.response!;
-  }
-
-  const userId = authResult.principal?.userId;
-  if (!userId) {
-    return json({ error: 'unauthorized' }, 401);
-  }
-
-  if (req.method !== 'GET' && req.method !== 'POST') {
-    return json({ error: 'method_not_allowed' }, 405);
-  }
-
-  const body = req.method === 'POST' ? await parseLookupBody(req) : null;
-  if (req.method === 'POST' && body === null) {
-    return json({ error: 'invalid_json' }, 400);
-  }
-
-  const jobId = resolveJobId(req.url, body);
-  if (!jobId) {
-    return json({ error: 'missing_job_id' }, 400);
-  }
-
-  if (!UUID_RE.test(jobId)) {
-    return json({ error: 'invalid_job_id' }, 400);
-  }
-
-  const projection = await callLcaReadJobProjectionRpc(supabaseClient, {
-    requestedBy: userId,
-    legacyJobId: jobId,
-    includeInternal: true,
-  });
-
-  if (!projection.ok) {
-    console.error('query lca job projection failed', {
-      error: projection.message,
-      code: projection.code,
-      details: projection.details,
-      user_id: userId,
-      job_id: jobId,
+    const authResult = await authenticate(req, {
+      authClient: supabaseAuthClient,
+      allowedMethods: [AuthMethod.JWT],
     });
-    return json({ error: 'job_lookup_failed' }, 500);
-  }
 
-  const projectionData = asRecord(projection.data);
-  if (!projectionData) {
-    return json({ error: 'job_not_found' }, 404);
-  }
+    if (!authResult.isAuthenticated) {
+      return authResult.response!;
+    }
 
-  const job = asRecord(projectionData.job);
-  if (!job) {
-    console.error('lca job projection missing job payload', {
-      user_id: userId,
-      job_id: jobId,
+    const userId = authResult.principal?.userId;
+    if (!userId) {
+      return json({ error: 'unauthorized' }, 401);
+    }
+
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return json({ error: 'method_not_allowed' }, 405);
+    }
+
+    const body = req.method === 'POST' ? await parseLookupBody(req) : null;
+    if (req.method === 'POST' && body === null) {
+      return json({ error: 'invalid_json' }, 400);
+    }
+
+    const jobId = resolveJobId(req.url, body);
+    if (!jobId) {
+      return json({ error: 'missing_job_id' }, 400);
+    }
+
+    if (!UUID_RE.test(jobId)) {
+      return json({ error: 'invalid_job_id' }, 400);
+    }
+
+    const projection = await callLcaReadJobProjectionRpc(client, {
+      requestedBy: userId,
+      legacyJobId: jobId,
+      includeInternal: true,
     });
-    return json({ error: 'job_lookup_failed' }, 500);
-  }
 
-  const resultRow = asRecord(projectionData.result);
-  const artifact = asRecord(resultRow?.artifact) ?? {};
-  const timestamps = asRecord(job.timestamps) ?? {};
-  const response = {
-    job_id: stringField(job, 'legacyJobId') || stringField(job, 'workerJobId'),
-    worker_job_id: stringField(job, 'workerJobId'),
-    snapshot_id: stringField(job, 'snapshotId'),
-    job_type: stringField(job, 'jobType'),
-    job_kind: stringField(job, 'jobKind'),
-    status: stringField(job, 'status'),
-    timestamps: {
-      created_at: timestamps.createdAt ?? null,
-      started_at: timestamps.startedAt ?? null,
-      finished_at: timestamps.finishedAt ?? null,
-      updated_at: timestamps.updatedAt ?? null,
-    },
-    payload: job.payload ?? null,
-    diagnostics: job.diagnostics ?? null,
-    result: resultRow
-      ? {
-          result_id: stringField(resultRow, 'resultId'),
-          created_at: resultRow.createdAt,
-          artifact_url: artifact.artifactUrl ?? null,
-          artifact_format: artifact.artifactFormat ?? null,
-          artifact_byte_size: artifact.artifactByteSize ?? null,
-          artifact_sha256: artifact.artifactSha256 ?? null,
-          diagnostics: resultRow.diagnostics ?? null,
-        }
-      : null,
+    if (!projection.ok) {
+      if (projection.code === 'LCA_CORRECTION_STALE' && projection.status === 409) {
+        return json({ error: 'LCA_CORRECTION_STALE' }, 409);
+      }
+      console.error('query lca job projection failed', {
+        error: projection.message,
+        code: projection.code,
+        details: projection.details,
+        user_id: userId,
+        job_id: jobId,
+      });
+      return json({ error: 'job_lookup_failed' }, 500);
+    }
+
+    const projectionData = asRecord(projection.data);
+    if (!projectionData) {
+      return json({ error: 'job_not_found' }, 404);
+    }
+
+    const job = asRecord(projectionData.job);
+    if (!job) {
+      console.error('lca job projection missing job payload', {
+        user_id: userId,
+        job_id: jobId,
+      });
+      return json({ error: 'job_lookup_failed' }, 500);
+    }
+
+    const resultRow = asRecord(projectionData.result);
+    const artifact = asRecord(resultRow?.artifact) ?? {};
+    const timestamps = asRecord(job.timestamps) ?? {};
+    const response = {
+      job_id: stringField(job, 'legacyJobId') || stringField(job, 'workerJobId'),
+      worker_job_id: stringField(job, 'workerJobId'),
+      snapshot_id: stringField(job, 'snapshotId'),
+      job_type: stringField(job, 'jobType'),
+      job_kind: stringField(job, 'jobKind'),
+      status: stringField(job, 'status'),
+      timestamps: {
+        created_at: timestamps.createdAt ?? null,
+        started_at: timestamps.startedAt ?? null,
+        finished_at: timestamps.finishedAt ?? null,
+        updated_at: timestamps.updatedAt ?? null,
+      },
+      payload: job.payload ?? null,
+      diagnostics: job.diagnostics ?? null,
+      result: resultRow
+        ? {
+            result_id: stringField(resultRow, 'resultId'),
+            created_at: resultRow.createdAt,
+            artifact_url: artifact.artifactUrl ?? null,
+            artifact_format: artifact.artifactFormat ?? null,
+            artifact_byte_size: artifact.artifactByteSize ?? null,
+            artifact_sha256: artifact.artifactSha256 ?? null,
+            diagnostics: resultRow.diagnostics ?? null,
+          }
+        : null,
+    };
+
+    return json(response, 200);
   };
+}
 
-  return json(response, 200);
-});
+export const handleLcaJobs = createLcaJobsHandler();
+
+if (import.meta.main) {
+  Deno.serve(handleLcaJobs);
+}
 
 async function parseLookupBody(req: Request): Promise<JobLookupBody | null> {
   try {

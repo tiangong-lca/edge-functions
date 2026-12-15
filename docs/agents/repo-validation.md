@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-15
-lastReviewedCommit: 567742d57282c896e38f614d401bfd6ad2fee997
-lastReviewedNote: 'Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: 3d4ea37303f373531aba1c9ade882d3087de8d49
+lastReviewedNote: 'Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -147,6 +147,10 @@ Sources: [upstream Deno fetcher](https://github.com/dependabot/dependabot-core/b
 | Auth probe tooling | `pnpm lint`; `node --test scripts/probe-functions-auth.test.cjs`; `node scripts/probe-functions-auth.cjs --help`; `pnpm probe:auth --dry-run` | run `pnpm probe:auth --remote` or `--local` when the task explicitly includes live probe validation | Use the real CLI with mocked fetch to prove copied examples and implicit targets stay loopback or fail before dispatch; explicit local/remote targets work; missing, duplicate, conflicting and unsafe targets cannot leak credentials or fall through. Redirect responses cannot dispatch to an unselected destination. Dry-run inventories without network. |
 | Repo tests only | `pnpm lint`; `pnpm check`; targeted `deno check --config supabase/functions/deno.json <changed-test-file>` | run neighboring tests that cover the same shared module or function family | This repo keeps Deno tests in `test/**`, not under each function folder. |
 | Repo docs or docpact config only | `scripts/docpact validate-config --root . --strict`; `scripts/docpact lint --root . --worktree --mode enforce` | perform scenario-based route checks for the affected intent surface | Refresh review metadata when governed docs change without code changes. |
+
+### Direct LCA correction lookups
+
+Run `test/lca_worker_projection_rpc_test.ts` for both direct job and result routes. Exercise authenticated GET and POST, hidden lookups, invalid IDs, unavailable principals, withdrawn bindings, successful substitutions and stale corrections. Only the exact domain code and status combination may produce the fixed conflict. Verify that no raw database details or replacement identifiers appear in the conflict body. Check transport failures separately and verify actual user isolation with synthetic accounts in an isolated stack before rollout.
 
 ### Embedding function-schema qualification
 

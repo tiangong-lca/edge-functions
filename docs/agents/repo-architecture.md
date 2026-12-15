@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-15
-lastReviewedCommit: 567742d57282c896e38f614d401bfd6ad2fee997
-lastReviewedNote: 'Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: 3d4ea37303f373531aba1c9ade882d3087de8d49
+lastReviewedNote: 'Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -287,6 +287,8 @@ This cluster includes:
 - `lca_query_results`
 - `lca_contribution_path`
 - `lca_contribution_path_result`
+
+The JWT-authenticated `lca_jobs` and `lca_results` routes use the caller-scoped Database projections. When the projection reports `LCA_CORRECTION_STALE` with status 409, the direct lookup returns HTTP 409 with only the fixed error code. Clients must not infer a current result from a stale binding. Null projections remain hidden as 404 and other lookup failures remain 500. This contract does not redirect snapshot-scoped queries, package downloads or cache entries.
 
 Shared scope logic lives in:
 
