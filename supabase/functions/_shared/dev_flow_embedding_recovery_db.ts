@@ -28,9 +28,17 @@ export type FlowRecoveryConnector = (
   target: { hostname: string; port: number },
 ) => void;
 
+export type FlowRecoveryTransport =
+  | FlowRecoveryConnector
+  | {
+      kind: 'plaintext-unix-test';
+      connect: FlowRecoveryConnector;
+    };
+
 function ownedSockets(
   target: { hostname: string; port: number },
-  connector?: FlowRecoveryConnector,
+  connector: FlowRecoveryConnector | undefined,
+  plaintextUnix: boolean,
 ) {
   const releases = new Set<() => void>();
   return {
@@ -76,6 +84,10 @@ function ownedSockets(
           if (socket.raw) raws.add(socket.raw);
           if (released) {
             release();
+            return;
+          }
+          if (plaintextUnix && socket.raw?.remoteAddr.transport !== 'unix') {
+            fail();
             return;
           }
           socket.hostname = target.hostname;
@@ -163,8 +175,7 @@ function validateRuntime(env: FlowRecoveryEnv) {
     if (names.has(name)) throw error('DEV_DATABASE_PARAMETERS');
     names.add(name);
     const valid =
-      (name === 'sslmode' &&
-        ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(value)) ||
+      (name === 'sslmode' && ['require', 'verify-full'].includes(value)) ||
       (name === 'connect_timeout' && /^[1-9][0-9]?$/.test(value)) ||
       (name === 'application_name' &&
         value.length > 0 &&
@@ -178,22 +189,34 @@ function validateRuntime(env: FlowRecoveryEnv) {
   const pooled = parsed.searchParams.get('pgbouncer') === 'true';
   // This compatibility flag is a client hint, not a server startup parameter.
   parsed.searchParams.delete('pgbouncer');
+  // Metadata never selects a weaker mode; the actual driver option is fixed.
+  parsed.searchParams.delete('sslmode');
   return { url: parsed.href, pooled, target: { hostname: parsed.hostname, port } };
 }
 
 /** The optional connector is for owned local fixtures; runtime admission still applies. */
 export function devFlowRecoveryDatabase(
   env: FlowRecoveryEnv,
-  connector?: FlowRecoveryConnector,
+  transport?: FlowRecoveryTransport,
 ): FlowRecoveryDatabase {
   const { url, pooled, target } = validateRuntime(env);
   const excluded = excludedIdentities(env);
+  const plaintextUnix =
+    typeof transport === 'object' &&
+    transport.kind === 'plaintext-unix-test' &&
+    typeof transport.connect === 'function';
+  if (transport !== undefined && typeof transport !== 'function' && !plaintextUnix) {
+    throw error('TEST_TRANSPORT_INVALID');
+  }
+  const connector = typeof transport === 'function' ? transport : transport?.connect;
   return {
     async transaction<T>(work: (tx: FlowRecoveryTransaction) => Promise<T>): Promise<T> {
-      const sockets = ownedSockets(target, connector);
+      const sockets = ownedSockets(target, connector, plaintextUnix);
       const options = {
         ...embeddingFtPostgresOptions(),
         connect_timeout: 5,
+        // An explicit option overrides URL and PGSSL in the pinned 3.4.8 parser.
+        ssl: plaintextUnix ? false : ('verify-full' as const),
         prepare: !pooled,
         socket: async () => await sockets.connect(),
         connection: {

@@ -1,7 +1,13 @@
 import { assert, assertEquals, assertRejects, assertThrows } from 'jsr:@std/assert';
 import postgres from 'postgres';
-import { devFlowRecoveryDatabase } from '../supabase/functions/_shared/dev_flow_embedding_recovery_db.ts';
-import type { FlowEntry } from '../supabase/functions/_shared/dev_flow_embedding_recovery.ts';
+import {
+  devFlowRecoveryDatabase,
+  type FlowRecoveryConnector,
+} from '../supabase/functions/_shared/dev_flow_embedding_recovery_db.ts';
+import type {
+  FlowEntry,
+  FlowRecoveryEnv,
+} from '../supabase/functions/_shared/dev_flow_embedding_recovery.ts';
 
 const project = 'submidrhbtknjxfympna';
 const id = '10000000-1111-4111-8111-111111111111';
@@ -18,11 +24,7 @@ async function environment() {
   );
   return {
     SUPABASE_URL: 'https://' + project + '.supabase.co',
-    SUPABASE_DB_URL:
-      'postgres://postgres@db.' +
-      project +
-      '.supabase.co/postgres' +
-      (Deno.env.get('DEV_FLOW_TEST_TLS') ? '?sslmode=require' : ''),
+    SUPABASE_DB_URL: 'postgres://postgres@db.' + project + '.supabase.co/postgres',
     DEV_FLOW_RECOVERY_EXCLUDED_SHA256: JSON.stringify(denied),
   } as Record<string, string>;
 }
@@ -46,6 +48,10 @@ Deno.test('Flow recovery DB admits only the dedicated Dev URL and bounded exclus
       SUPABASE_DB_URL:
         'postgres://fixture@db.' + project + '.supabase.co/postgres?options=-c%20role=postgres',
     },
+    ...['disable', 'allow', 'prefer', 'verify-ca'].map((mode) => ({
+      SUPABASE_DB_URL:
+        'postgres://postgres@db.' + project + '.supabase.co/postgres?sslmode=' + mode,
+    })),
     { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: '[]' },
     { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: JSON.stringify(Array(136).fill('0'.repeat(64))) },
     { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: ' '.repeat(16385) },
@@ -73,6 +79,8 @@ Deno.test({
     const port = Number(Deno.env.get('DEV_FLOW_TEST_TCP_PORT') || 0);
     const host = Deno.env.get('DEV_FLOW_TEST_TCP_HOST') || '127.0.0.1';
     const address = port ? { host, port } : { path };
+    const makeDatabase = (env: FlowRecoveryEnv, connect: FlowRecoveryConnector) =>
+      devFlowRecoveryDatabase(env, port ? connect : { kind: 'plaintext-unix-test', connect });
     const sql = postgres({
       ...address,
       username: 'postgres',
@@ -84,7 +92,7 @@ Deno.test({
       onnotice: () => {},
     });
     const values = await environment();
-    const db = devFlowRecoveryDatabase(
+    const db = makeDatabase(
       (k) => values[k],
       (socket) => {
         if (port) socket.connect(port, host);
@@ -159,7 +167,7 @@ Deno.test({
         const server = Deno.listen({ transport: 'unix', path: emptyPath });
         const accept = server.accept().then((conn) => conn.close());
         try {
-          const empty = devFlowRecoveryDatabase(
+          const empty = makeDatabase(
             (k) => values[k],
             (socket) => {
               socket.connect(emptyPath);
@@ -173,7 +181,7 @@ Deno.test({
         }
       });
       await t.step('a connector that never completes is bounded and released', async () => {
-        const stalled = devFlowRecoveryDatabase(
+        const stalled = makeDatabase(
           (k) => values[k],
           () => {},
         );
@@ -184,7 +192,7 @@ Deno.test({
         const late = new Promise<void>((resolve) => {
           finish = resolve;
         });
-        const delayed = devFlowRecoveryDatabase(
+        const delayed = makeDatabase(
           (k) => values[k],
           (socket) => {
             setTimeout(() => {
@@ -198,6 +206,23 @@ Deno.test({
         await late;
         await new Promise((resolve) => setTimeout(resolve, 200));
       });
+      if (port)
+        await t.step('the Unix-only plaintext fixture cannot open a TCP session', async () => {
+          let called = false;
+          const invalid = devFlowRecoveryDatabase((k) => values[k], {
+            kind: 'plaintext-unix-test',
+            connect: (socket) => {
+              socket.connect(port, host);
+            },
+          });
+          await assertRejects(() =>
+            invalid.transaction(() => {
+              called = true;
+              return Promise.resolve(null);
+            }),
+          );
+          assertEquals(called, false);
+        });
       await t.step('pooler marker and application identity remain usable', async () => {
         await reset(1);
         const e = await entry(),
@@ -209,7 +234,7 @@ Deno.test({
             (values.SUPABASE_DB_URL.includes('?') ? '&' : '?') +
             'pgbouncer=true&application_name=dev-flow-embedding-recovery',
         };
-        const pooler = devFlowRecoveryDatabase(
+        const pooler = makeDatabase(
           (k) => supplied[k],
           (socket) => {
             if (port) socket.connect(port, host);
@@ -268,7 +293,7 @@ Deno.test({
                 [...(await contender`select * from pgmq.read('embedding_jobs',60,10)`)],
                 [],
               );
-              const second = devFlowRecoveryDatabase(
+              const second = makeDatabase(
                 (k) => values[k],
                 (socket) => {
                   if (port) socket.connect(port, host);
@@ -372,7 +397,7 @@ Deno.test({
           const e = await entry(),
             before = await queue();
           // Exclusions are frozen per factory, like the actual environment.
-          const restricted = devFlowRecoveryDatabase(
+          const restricted = makeDatabase(
             (k) => values[k],
             (socket) => {
               if (port) socket.connect(port, host);
