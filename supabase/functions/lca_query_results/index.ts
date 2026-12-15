@@ -49,6 +49,7 @@ import {
   verifySnapshotMatchesDataScope,
 } from '../_shared/lca_snapshot_scope_db.ts';
 import { supabaseAuthClient, supabaseClient } from '../_shared/supabase_client.ts';
+import { type LatestSingleSolveRow, resolveProcessImpacts } from './process_impacts.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DEFAULT_HOTSPOT_LIMIT = 20;
@@ -119,12 +120,6 @@ type LatestAllUnitRow = {
   query_artifact_byte_size: number;
 };
 
-type LatestSingleSolveRow = {
-  result_id: string;
-  computed_at: string;
-  amount: number;
-};
-
 type ProcessIndexResolution =
   | { ok: true; process_index: number }
   | { ok: false; status: number; body: Record<string, unknown> };
@@ -177,6 +172,9 @@ Deno.serve(async (req) => {
   }
   const dataScope = parseLcaDataScope(body.data_scope);
   const mode = body.mode;
+  if (body.allow_fallback !== undefined && typeof body.allow_fallback !== 'boolean') {
+    return json({ error: 'invalid_allow_fallback' }, 400);
+  }
   const allowFallback = body.allow_fallback ?? true;
 
   if (mode !== 'process_all_impacts' && mode !== 'processes_one_impact') {
@@ -331,22 +329,11 @@ Deno.serve(async (req) => {
       return queryArtifactReadErrorResponse(hRow);
     }
 
-    let source: 'all_unit' | 'fallback_solve_one' = 'all_unit';
-    let resultId = latestAllUnit.row.result_id;
-    let computedAt = latestAllUnit.row.computed_at;
-    let scale = 1;
-    const latestSingle = await fetchLatestSingleSolveForProcess(snapshotId, userId, processIndex);
-    if (latestSingle.ok && latestSingle.row) {
-      const allUnitTs = Date.parse(latestAllUnit.row.computed_at);
-      const singleTs = Date.parse(latestSingle.row.computed_at);
-      const preferSingle =
-        Number.isFinite(singleTs) && (!Number.isFinite(allUnitTs) || singleTs >= allUnitTs);
-      if (preferSingle) {
-        source = 'fallback_solve_one';
-        resultId = latestSingle.row.result_id;
-        computedAt = latestSingle.row.computed_at;
-        scale = latestSingle.row.amount;
-      }
+    const resolved = await resolveProcessImpacts(latestAllUnit.row, hRow.data, allowFallback, () =>
+      fetchLatestSingleSolveForProcess(snapshotId, userId, processIndex),
+    );
+    if (!resolved.ok) {
+      return json({ error: resolved.error }, 500);
     }
 
     const values = impacts.map((impact) => ({
@@ -356,14 +343,14 @@ Deno.serve(async (req) => {
       impact_key: impact.impact_key,
       impact_name: impact.impact_name,
       unit: impact.unit,
-      value: hRow.data[impact.impact_index] * scale,
+      value: resolved.values[impact.impact_index],
     }));
 
     return json(
       {
         snapshot_id: snapshotId,
-        result_id: resultId,
-        source,
+        result_id: resolved.resultId,
+        source: resolved.source,
         mode,
         data: {
           process_id: processId,
@@ -371,15 +358,15 @@ Deno.serve(async (req) => {
         },
         meta: {
           cache_hit: false,
-          computed_at: computedAt,
+          computed_at: resolved.computedAt,
           query_artifact_format: latestAllUnit.row.query_artifact_format,
           ...(calculationEvidenceBinding
             ? { calculation_evidence: calculationEvidenceBinding }
             : {}),
-          ...(source === 'fallback_solve_one'
+          ...(resolved.source === 'fallback_solve_one'
             ? {
                 scaled_from_all_unit_result_id: latestAllUnit.row.result_id,
-                scaled_amount: scale,
+                scaled_amount: resolved.scale,
               }
             : {}),
         },
@@ -822,13 +809,16 @@ async function fetchLatestSingleSolveForProcess(
     return { ok: false, error: 'latest_single_lookup_failed' };
   }
 
-  const amount = Number(data.amount ?? 1);
+  // The RPC supplies a numeric default for legacy demands with no amount.
+  if (typeof data.amount !== 'number' || !Number.isFinite(data.amount)) {
+    return { ok: false, error: 'latest_single_lookup_failed' };
+  }
   return {
     ok: true,
     row: {
       result_id: stringField(result, 'resultId'),
       computed_at: stringField(result, 'createdAt'),
-      amount: Number.isFinite(amount) && amount !== 0 ? amount : 1,
+      amount: data.amount,
     },
   };
 }
