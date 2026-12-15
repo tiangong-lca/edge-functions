@@ -16,7 +16,8 @@ test('checks the exact inventory through one bounded shared graph', () => {
   );
   const targets = discoverTargets();
 
-  assert.equal(targets.length, 198);
+  assert.equal(targets.length, 199);
+  assert.ok(targets.includes('test/embedding_ft_queue_test.ts'));
   assert.ok(targets.includes('test/runtime_sdk_wire_test.ts'));
   assert.ok(targets.includes('test/dev_process_embedding_recovery_test.ts'));
   assert.ok(targets.includes('supabase/functions/dev_process_embedding_recovery/index.ts'));
@@ -28,7 +29,7 @@ test('checks the exact inventory through one bounded shared graph', () => {
     false,
   );
   // Includes published-result query authorization and transport proof (#513) and Phase-2 tests (#628).
-  assert.equal(targets.filter((target) => target.startsWith('test/')).length, 117);
+  assert.equal(targets.filter((target) => target.startsWith('test/')).length, 118);
   assert.ok(targets.includes('test/identity_center_handlers_test.ts'));
   assert.ok(targets.includes('test/lca_artifact_fetch_test.ts'));
   assert.equal(targets.includes('test/update_data_review_guard_test.ts'), false);

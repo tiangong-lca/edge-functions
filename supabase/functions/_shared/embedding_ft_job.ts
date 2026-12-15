@@ -95,7 +95,13 @@ export class EmbeddingFtJobError extends Error {
 }
 
 export function embeddingFtFunctionTarget(job: EmbeddingFtJob): EmbeddingFtFunctionTarget {
-  const target = ALLOWED_EMBEDDING_FT_TARGETS[job.table]?.[job.contentFunction];
+  const functions = Object.hasOwn(ALLOWED_EMBEDDING_FT_TARGETS, job.table)
+    ? ALLOWED_EMBEDDING_FT_TARGETS[job.table]
+    : undefined;
+  const target =
+    functions && Object.hasOwn(functions, job.contentFunction)
+      ? functions[job.contentFunction]
+      : undefined;
   if (job.schema !== 'public' || job.embeddingColumn !== 'embedding_ft' || !target) {
     throw new EmbeddingFtJobError(
       'UNSUPPORTED_EMBEDDING_TARGET',

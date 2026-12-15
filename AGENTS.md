@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-14
-lastReviewedCommit: a4a55a3f689ccc4a29257c5e9b311e28f034ba76
-lastReviewedNote: 'Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-15
+lastReviewedCommit: 0d92c4c8c53bc44c6c5938dd9b59e8ebefae5dbd
+lastReviewedNote: 'Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md

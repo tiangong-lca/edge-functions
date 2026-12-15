@@ -6,11 +6,11 @@ import postgres from 'postgres';
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import {
   buildEmbeddingFtContentQuery,
-  writeEmbeddingFt,
   parseEmbeddingFtJobs,
   type EmbeddingFtJob as Job,
   type EmbeddingFtJobError,
 } from '../_shared/embedding_ft_job.ts';
+import { finishEmbeddingFtJob, readEmbeddingFtClaim } from '../_shared/embedding_ft_queue.ts';
 import { embeddingFtPostgresOptions } from '../_shared/embedding_ft_postgres.ts';
 import { createUnloadWatcher, type UnloadEventTarget } from '../_shared/embedding_queue_runtime.ts';
 
@@ -37,7 +37,7 @@ type Row = {
   content: unknown;
 };
 
-const QUEUE_NAME = 'embedding_jobs';
+const limits = { lockTimeout: '5s', statementTimeout: '30s' };
 
 let sqlClient: ReturnType<typeof postgres> | undefined;
 
@@ -285,6 +285,7 @@ async function processJob(job: Job) {
   });
 
   // Fetch content for the reviewed allowlisted schema/table/function target
+  const claim = await readEmbeddingFtClaim(sql, job);
   const contentQuery = buildEmbeddingFtContentQuery(sql, job) as unknown as Promise<[Row]>;
   const [row]: [Row] = await contentQuery;
 
@@ -296,9 +297,7 @@ async function processJob(job: Job) {
       table: `${schema}.${table}`,
     });
 
-    await sql`
-      select pgmq.delete(${QUEUE_NAME}, ${jobId}::bigint)
-    `;
+    await finishEmbeddingFtJob(sql, claim, limits);
 
     return;
   }
@@ -312,19 +311,17 @@ async function processJob(job: Job) {
       contentType: typeof row.content,
     });
 
-    await sql`
-      select pgmq.delete(${QUEUE_NAME}, ${jobId}::bigint)
-    `;
+    await finishEmbeddingFtJob(sql, claim, limits);
 
     return;
   }
 
   const embedding = await generateEmbedding(row.content);
 
-  const result = await writeEmbeddingFt(sql, job, row.content, embedding);
+  const count = await finishEmbeddingFtJob(sql, claim, limits, { content: row.content, embedding });
 
-  if (result.count === 0) {
-    console.log('no rows affected - record missing or embedding input changed, ACKing job', {
+  if (count === 0) {
+    console.log('no rows affected - record missing or embedding input changed, job acknowledged', {
       id,
       version,
       jobId,
@@ -336,13 +333,9 @@ async function processJob(job: Job) {
       version,
       jobId,
       table: `${schema}.${table}`,
-      rowsAffected: result.count,
+      rowsAffected: count,
     });
   }
-
-  await sql`
-    select pgmq.delete(${QUEUE_NAME}, ${jobId}::bigint)
-  `;
 
   // Confirm completion for this id/version
   console.log('finished embedding job', { id, version, jobId });

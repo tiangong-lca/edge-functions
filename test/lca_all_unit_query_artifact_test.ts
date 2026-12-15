@@ -9,6 +9,8 @@ import {
   type AllUnitImpactEntry,
 } from '../supabase/functions/_shared/lca_all_unit_query_artifact.ts';
 
+import { resolveProcessImpacts } from '../supabase/functions/lca_query_results/process_impacts.ts';
+
 const SNAPSHOT_ID = '11111111-1111-4111-8111-111111111111';
 const JOB_ID = '22222222-2222-4222-8222-222222222222';
 const CALCULATION_ID = '33333333-3333-4333-8333-333333333333';
@@ -244,3 +246,69 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
   return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
+
+const unit = { result_id: 'unit', computed_at: '2026-01-02T00:00:00Z' };
+const single = { result_id: 'single', computed_at: '2026-01-03T00:00:00Z', amount: 2 };
+const row = [5, -1, 0];
+const expectedUnit = {
+  ok: true,
+  source: 'all_unit',
+  resultId: unit.result_id,
+  computedAt: unit.computed_at,
+  values: row,
+} as const;
+
+Deno.test(
+  'a unit query keeps its original scores and identity without reading single history',
+  async () => {
+    const actual = await resolveProcessImpacts(unit, row, false, () => {
+      throw new Error('unexpected single lookup');
+    });
+    assertEquals(actual, expectedUnit);
+  },
+);
+
+Deno.test(
+  'allowed fallback keeps unit scores on a missing, failed, invalid or older lookup',
+  async () => {
+    for (const lookup of [
+      { ok: true, row: null },
+      { ok: false, error: 'latest_single_lookup_failed' },
+      { ok: true, row: { ...single, computed_at: 'invalid' } },
+      { ok: true, row: { ...single, computed_at: '2026-01-01T23:59:59Z' } },
+    ] as const) {
+      const actual = await resolveProcessImpacts(unit, row, true, () => Promise.resolve(lookup));
+      assertEquals(actual, expectedUnit);
+    }
+  },
+);
+
+Deno.test(
+  'allowed fallback binds every scaled score to the selected quantity, identity and time',
+  async () => {
+    for (const computedAt of [unit.computed_at, single.computed_at]) {
+      for (const amount of [2, -3, 0]) {
+        const selected = { ...single, computed_at: computedAt, amount };
+        const actual = await resolveProcessImpacts(unit, row, true, () =>
+          Promise.resolve({ ok: true, row: selected }),
+        );
+        assertEquals(actual, {
+          ok: true,
+          source: 'fallback_solve_one',
+          resultId: selected.result_id,
+          computedAt,
+          scale: amount,
+          values: [5 * amount, -1 * amount, 0 * amount],
+        });
+        assertEquals(row, [5, -1, 0]);
+      }
+    }
+  },
+);
+
+Deno.test('a non-finite product cannot become a successful null score', async () => {
+  const actual = await resolveProcessImpacts(unit, [0, 5], true, () =>
+    Promise.resolve({ ok: true, row: { ...single, amount: 1e308 } }),
+  );
+  assertEquals(actual, { ok: false, error: 'non_finite_process_impact' });
+});

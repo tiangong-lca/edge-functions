@@ -7,11 +7,15 @@ import postgres from 'postgres';
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import {
   buildEmbeddingFtContentQuery,
-  writeEmbeddingFt,
   parseEmbeddingFtJobs,
   type EmbeddingFtJobError,
   type EmbeddingFtJob as Job,
 } from '../_shared/embedding_ft_job.ts';
+import {
+  finishEmbeddingFtJob,
+  readEmbeddingFtClaim,
+  deferEmbeddingFtJob,
+} from '../_shared/embedding_ft_queue.ts';
 import { embeddingFtPostgresOptions } from '../_shared/embedding_ft_postgres.ts';
 import {
   classifyEmbeddingJobError,
@@ -71,7 +75,10 @@ type Row = {
   content: unknown;
 };
 
-const QUEUE_NAME = 'embedding_jobs';
+const limits = {
+  lockTimeout: DB_UPDATE_LOCK_TIMEOUT,
+  statementTimeout: DB_UPDATE_STATEMENT_TIMEOUT,
+};
 
 let sagemakerClient: SageMakerRuntimeClient | undefined;
 
@@ -310,6 +317,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
   // Fetch content for the schema/table/row combination
   const sql = getSql();
   const fetchStartedAt = performance.now();
+  const claim = await readEmbeddingFtClaim(sql, job);
   const contentQuery = buildEmbeddingFtContentQuery(sql, job) as unknown as Promise<[Row]>;
   const [row]: [Row] = await contentQuery;
 
@@ -330,7 +338,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
       table: `${schema}.${table}`,
     });
 
-    await ackJob(job, 'row_not_found_or_version_changed');
+    await finishEmbeddingFtJob(sql, claim, limits);
 
     return { status: 'completed' };
   }
@@ -344,7 +352,7 @@ async function processJob(job: Job): Promise<JobOutcome> {
       contentType: typeof row.content,
     });
 
-    await ackJob(job, 'invalid_content');
+    await finishEmbeddingFtJob(sql, claim, limits);
 
     return { status: 'completed' };
   }
@@ -370,15 +378,16 @@ async function processJob(job: Job): Promise<JobOutcome> {
   });
 
   const updateStartedAt = performance.now();
-  let result;
+  let count;
 
   try {
-    result = await updateEmbeddingWithTimeouts(job, row.content, embedding);
+    count = await finishEmbeddingFtJob(sql, claim, limits, { content: row.content, embedding });
   } catch (error) {
     const classified = classifyEmbeddingJobError(error);
 
     if (classified.retryable) {
-      await deferJob(job, classified);
+      await deferEmbeddingFtJob(sql, claim, limits, DB_RETRY_BACKOFF_SECONDS);
+      logDeferred(job, classified);
       return {
         status: 'deferred',
         category: classified.category,
@@ -394,12 +403,12 @@ async function processJob(job: Job): Promise<JobOutcome> {
     version,
     jobId,
     table: `${schema}.${table}`,
-    rowsAffected: result.count,
+    rowsAffected: count,
     durationMs: elapsedMs(updateStartedAt),
   });
 
-  if (result.count === 0) {
-    console.log('no rows affected - record missing or embedding input changed, ACKing job', {
+  if (count === 0) {
+    console.log('no rows affected - record missing or embedding input changed, job acknowledged', {
       id,
       version,
       jobId,
@@ -411,11 +420,9 @@ async function processJob(job: Job): Promise<JobOutcome> {
       version,
       jobId,
       table: `${schema}.${table}`,
-      rowsAffected: result.count,
+      rowsAffected: count,
     });
   }
-
-  await ackJob(job, result.count === 0 ? 'no_rows_affected' : 'updated');
 
   // Confirm completion for this id/version
   console.log('finished embedding job', {
@@ -428,53 +435,8 @@ async function processJob(job: Job): Promise<JobOutcome> {
   return { status: 'completed' };
 }
 
-async function updateEmbeddingWithTimeouts(job: Job, content: string, embedding: number[]) {
-  const sql = getSql();
-
-  return await sql.begin(async (transaction) => {
-    // postgres.js models TransactionSql with Omit<Sql, ...>, which drops Sql's
-    // callable template-tag signature even though the runtime value remains callable.
-    const tx = transaction as unknown as typeof sql;
-
-    await tx`
-      select set_config('lock_timeout', ${DB_UPDATE_LOCK_TIMEOUT}, true)
-    `;
-    await tx`
-      select set_config('statement_timeout', ${DB_UPDATE_STATEMENT_TIMEOUT}, true)
-    `;
-
-    return await writeEmbeddingFt(tx, job, content, embedding);
-  });
-}
-
-async function ackJob(job: Job, reason: string) {
+function logDeferred(job: Job, error: ClassifiedEmbeddingJobError) {
   const { jobId, id, version, schema, table } = job;
-  const ackStartedAt = performance.now();
-  const sql = getSql();
-
-  await sql`
-    select pgmq.delete(${QUEUE_NAME}, ${jobId}::bigint)
-  `;
-
-  console.log('embedding job ACKed', {
-    id,
-    version,
-    jobId,
-    table: `${schema}.${table}`,
-    reason,
-    durationMs: elapsedMs(ackStartedAt),
-  });
-}
-
-async function deferJob(job: Job, error: ClassifiedEmbeddingJobError) {
-  const { jobId, id, version, schema, table } = job;
-  const deferStartedAt = performance.now();
-  const sql = getSql();
-
-  await sql`
-    select pgmq.set_vt(${QUEUE_NAME}, ${jobId}::bigint, ${DB_RETRY_BACKOFF_SECONDS}::integer)
-  `;
-
   console.warn('embedding job deferred after retryable database contention', {
     id,
     version,
@@ -485,7 +447,6 @@ async function deferJob(job: Job, error: ClassifiedEmbeddingJobError) {
     retryBackoffSeconds: DB_RETRY_BACKOFF_SECONDS,
     lockTimeout: DB_UPDATE_LOCK_TIMEOUT,
     statementTimeout: DB_UPDATE_STATEMENT_TIMEOUT,
-    durationMs: elapsedMs(deferStartedAt),
     error: error.message,
   });
 }

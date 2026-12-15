@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-14
-lastReviewedCommit: a4a55a3f689ccc4a29257c5e9b311e28f034ba76
-lastReviewedNote: 'Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-15
+lastReviewedCommit: 0d92c4c8c53bc44c6c5938dd9b59e8ebefae5dbd
+lastReviewedNote: 'Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -148,11 +148,21 @@ Sources: [upstream Deno fetcher](https://github.com/dependabot/dependabot-core/b
 | Repo tests only | `pnpm lint`; `pnpm check`; targeted `deno check --config supabase/functions/deno.json <changed-test-file>` | run neighboring tests that cover the same shared module or function family | This repo keeps Deno tests in `test/**`, not under each function folder. |
 | Repo docs or docpact config only | `scripts/docpact validate-config --root . --strict`; `scripts/docpact lint --root . --worktree --mode enforce` | perform scenario-based route checks for the affected intent surface | Refresh review metadata when governed docs change without code changes. |
 
+### Unit LCIA queries
+
+Run `test/lca_all_unit_query_artifact_test.ts` to verify the v1 and v2 readers and the selection of process scores. With fallback disabled, verify that no single lookup occurs and that the identity, timestamp and unit values stay together. Check ties, older and missing solves, signed and zero amounts, and non-finite products separately for callers that allow fallback.
+
+### Direct LCA correction lookups
+
+Run `test/lca_worker_projection_rpc_test.ts` for both direct job and result routes. Exercise authenticated GET and POST, hidden lookups, invalid IDs, unavailable principals, withdrawn bindings, successful substitutions and stale corrections. Only the exact domain code and status combination may produce the fixed conflict. Verify that no raw database details or replacement identifiers appear in the conflict body. Check transport failures separately and verify actual user isolation with synthetic accounts in an isolated stack before rollout.
+
 ### Embedding function-schema qualification
 
 For `embedding_ft` target updates, compare the closed target map with the current Database function catalog and exact composite-table signatures. Exercise all nine generated SQL targets, proving their function schema independently from the unchanged `public` source-table schema, identifier quoting and bound id/version parameters. Metadata and zero-row SQL compilation can qualify database binding without exposing row content or calling a model.
 
 For embedding writeback, use disposable local fixtures and synthetic vectors. Read one input, change the text under the same ID and version, write the successor vector, then complete the older job. Check that the stale write affects zero rows and the successor vector survives. Check a missing row, cleared text, an unchanged input and both rebuild functions without an accepted proposal. Roll back test writes. A zero-row acknowledgement alone does not establish that the current vector is ready.
+
+Run `test/embedding_ft_queue_test.ts` and qualify the worker against a disposable queue. Bind a claimed ID, its target, the accepted input and the observed queue revision. Exercise mismatched, expired and replaced messages, changed source text, a repeated delivery and a deferral. Force a false deletion result and an exception after a synthetic write. Confirm that each failed acknowledgment leaves the prior vector and queue record intact. A stale delivery with unchanged claim must remove only its own message. Check dataset-before-queue locking against simultaneous rebuild admission, including a disappeared target. Verify both consumers use the guarded transaction and keep network inference outside its lock.
 
 Never submit a fabricated or unrelated hosted job ID as a stale-job probe: the worker directly acknowledges with `pgmq.delete` and defers with `pgmq.set_vt`. Hosted end-to-end fixtures must own the exact queue messages they create. After deployment, bind the function version/source and verify actual consumer attempts, outcomes, the missing-function error class and dead-letter growth together. Existing queued jobs use normal policy; any dead-letter recovery needs separately verified eligibility, duplicate prevention, scoped operational evidence and preserved failure audit rows.
 
