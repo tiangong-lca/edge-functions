@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-15
-lastReviewedCommit: 3d4ea37303f373531aba1c9ade882d3087de8d49
-lastReviewedNote: 'Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: 0d92c4c8c53bc44c6c5938dd9b59e8ebefae5dbd
+lastReviewedNote: 'Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -147,6 +147,10 @@ Sources: [upstream Deno fetcher](https://github.com/dependabot/dependabot-core/b
 | Auth probe tooling | `pnpm lint`; `node --test scripts/probe-functions-auth.test.cjs`; `node scripts/probe-functions-auth.cjs --help`; `pnpm probe:auth --dry-run` | run `pnpm probe:auth --remote` or `--local` when the task explicitly includes live probe validation | Use the real CLI with mocked fetch to prove copied examples and implicit targets stay loopback or fail before dispatch; explicit local/remote targets work; missing, duplicate, conflicting and unsafe targets cannot leak credentials or fall through. Redirect responses cannot dispatch to an unselected destination. Dry-run inventories without network. |
 | Repo tests only | `pnpm lint`; `pnpm check`; targeted `deno check --config supabase/functions/deno.json <changed-test-file>` | run neighboring tests that cover the same shared module or function family | This repo keeps Deno tests in `test/**`, not under each function folder. |
 | Repo docs or docpact config only | `scripts/docpact validate-config --root . --strict`; `scripts/docpact lint --root . --worktree --mode enforce` | perform scenario-based route checks for the affected intent surface | Refresh review metadata when governed docs change without code changes. |
+
+### Unit LCIA queries
+
+Run `test/lca_all_unit_query_artifact_test.ts` to verify the v1 and v2 readers and the selection of process scores. With fallback disabled, verify that no single lookup occurs and that the identity, timestamp and unit values stay together. Check ties, older and missing solves, signed and zero amounts, and non-finite products separately for callers that allow fallback.
 
 ### Direct LCA correction lookups
 
