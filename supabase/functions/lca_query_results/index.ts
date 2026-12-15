@@ -1,5 +1,7 @@
 // Setup type definitions for built-in Supabase Runtime APIs
 import '@supabase/functions-js/edge-runtime.d.ts';
+import { historicalQuery } from './historical.ts';
+import type { HistoricalClient } from '../_shared/lca_historical_read.ts';
 
 import { authenticateRequest, AuthMethod } from '../_shared/auth.ts';
 import { corsHeaders } from '../_shared/cors.ts';
@@ -60,6 +62,7 @@ type HotspotSortBy = 'absolute_value' | 'value' | 'process_index';
 type SortDirection = 'asc' | 'desc';
 
 type QueryRequest = {
+  original_result_id?: string;
   scope?: string;
   snapshot_id?: string;
   data_scope?: LcaDataScope;
@@ -132,7 +135,19 @@ type RankedProcessValue = {
   absolute_value: number;
 };
 
-Deno.serve(async (req) => {
+type HistoricalDependencies = {
+  authenticate?: typeof authenticateRequest;
+  historicalClient?: HistoricalClient;
+  trustedStorageUrl?: string;
+};
+async function handleLcaQueryResults(
+  req: Request,
+  {
+    authenticate = authenticateRequest,
+    historicalClient = supabaseClient,
+    trustedStorageUrl,
+  }: HistoricalDependencies = {},
+) {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -141,7 +156,7 @@ Deno.serve(async (req) => {
     return json({ error: 'method_not_allowed' }, 405);
   }
 
-  const authResult = await authenticateRequest(req, {
+  const authResult = await authenticate(req, {
     authClient: supabaseAuthClient,
     allowedMethods: [AuthMethod.JWT],
   });
@@ -164,6 +179,15 @@ Deno.serve(async (req) => {
 
   if (!body || typeof body !== 'object') {
     return json({ error: 'invalid_payload' }, 400);
+  }
+
+  if ('original_result_id' in body) {
+    return await historicalQuery(
+      historicalClient,
+      userId,
+      body as Record<string, unknown>,
+      trustedStorageUrl,
+    );
   }
 
   const scope = parseLcaSnapshotScope(body.scope);
@@ -588,7 +612,14 @@ Deno.serve(async (req) => {
     },
     200,
   );
-});
+}
+
+export function createLcaQueryResultsHandler(dependencies: HistoricalDependencies = {}) {
+  return (req: Request) => handleLcaQueryResults(req, dependencies);
+}
+if (import.meta.main) {
+  Deno.serve(createLcaQueryResultsHandler());
+}
 
 async function resolveCalculationEvidenceBinding(
   raw: unknown,

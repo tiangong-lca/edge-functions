@@ -38,8 +38,8 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-15
-lastReviewedCommit: 0d92c4c8c53bc44c6c5938dd9b59e8ebefae5dbd
-lastReviewedNote: 'Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedCommit: 1f0e16260cd8ba33fd11ceaa31b7b75272cf7c23
+lastReviewedNote: 'Edge #662 reviewed explicit actor-bound historical artifact reads with private storage integrity and no compute fallback. Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -276,6 +276,12 @@ Deploy the guarded worker and all three compatibility Webhooks on the predecesso
 The three legacy OpenAI summary webhooks and the generic non-FT embedding worker are retired from the source inventory. The deterministic `webhook_*_embedding_ft` and `embedding_ft` routes remain active and covered by the default validation baseline.
 
 `ai_suggest` is an authenticated asynchronous adapter, not a model runtime. It accepts legacy Process/Flow TIDAS JSON requests, enforces the 2 MiB Edge limit and matching dataset root, and calls the service-only `svc_ai_tidas_suggestion_enqueue/read` database façades. Its public projection contains only requester-scoped job state and the versioned result; queue payloads, lease fields, diagnostics, and provider errors stay private. The database owns durable `worker_jobs`, while the generic Rust `ai-worker` owns rule loading and OpenAI-compatible provider calls. LangGraph is not on this path.
+
+### Historical replacement reads
+
+`lca_results` accepts `download=true` alongside an original `result_id`. The authenticated projection must resolve a different, completed historical replacement. The handler downloads only its verified `hdf5:v1` object from the configured project private `lca_results` bucket, validates its byte count and SHA256, rechecks the original binding and returns attachment bytes with `no-store`. There is no HTTP fallback. Reads are capped at 512 MiB per object.
+
+`lca_query_results` accepts an explicit `original_result_id`, `allow_fallback=false` and one existing query mode. Only an authorized replacement `lca.solve_all_unit` result may use this branch. Its snapshot metadata, ordered axes, query index, bundle manifest and compressed chunks retain their historical identities. Snapshot objects remain within that snapshot directory. Bundle objects remain within the bound legacy job and content digest directory. The response includes `historical=true`, original and replacement identities, `fallback_used=false` and axis entries with values. `process_all_impacts` requires a unique `process_id` and optional `process_version`. `processes_one_impact` requires a unique `impact_id`. Other filters are rejected. Missing, withdrawn or changed bindings fail closed. This branch cannot queue work, modify policy evidence or confer new-compute eligibility.
 
 ### LCA async job and result routes
 
