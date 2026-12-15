@@ -8,6 +8,7 @@
     "@supabase/supabase-js@2": "jsr:@supabase/supabase-js@2.119.2",
     "@upstash/redis": "https://esm.sh/@upstash/redis@1.38.3",
     "postgres": "https://deno.land/x/postgresjs@v3.4.8/mod.js",
+    "postgres-socket": "https://deno.land/x/postgresjs@v3.4.8/polyfills.js",
     "redis": "jsr:@db/redis@0.43.0",
     "zod": "npm:/zod@4.6.7"
   }
