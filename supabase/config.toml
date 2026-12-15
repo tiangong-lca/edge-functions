@@ -180,6 +180,10 @@ verify_jwt = false
 [functions.dev_process_embedding_recovery]
 verify_jwt = false
 
+# Independent Dev operator authentication and a per-version manifest proof.
+[functions.dev_flow_embedding_recovery]
+verify_jwt = false
+
 [analytics]
 enabled = false
 port = 54327

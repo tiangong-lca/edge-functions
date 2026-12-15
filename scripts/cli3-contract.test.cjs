@@ -88,6 +88,8 @@ test('ordinary deploy keeps explicit targets, import map and JWT policy without 
     ['dev', 'embedding_ft_local'],
     ['main', 'embedding_ft_local'],
     ['main', 'dev_process_embedding_recovery'],
+    ['main', 'dev_flow_embedding_recovery'],
+    ['main', 'embedding_ft', 'dev_flow_embedding_recovery'],
     ['main', 'embedding_ft', 'dev_process_embedding_recovery'],
     ['dev', 'synthetic_one', 'embedding_ft_local'],
     ['dev', 'antchain_sign_request'],
@@ -203,4 +205,40 @@ test('the historical source fixtures retain their reviewed exact bytes', () => {
     ],
   ])
     assert.equal(crypto.createHash('sha256').update(read(file)).digest('hex'), sha256);
+});
+
+test('temporary Flow recovery uses a separate Dev operator route', () => {
+  const route = 'dev_flow_embedding_recovery';
+  const calls = [];
+  const status = deploy({
+    argv: ['dev', route],
+    environment: Object.freeze({}),
+    spawnSyncImpl: (command, args) => {
+      calls.push({ command, args });
+      return { status: 0 };
+    },
+  });
+  assert.equal(status, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[4], route);
+  assert.ok(
+    calls[0].args.includes(`--remote=${json('package.json').config.supabaseProjectRefDev}`),
+  );
+  const entry = read(`supabase/functions/${route}/index.ts`);
+  assert.doesNotMatch(
+    entry,
+    /env\('(?:AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|SAGEMAKER_ENDPOINT_NAME|SERVICE_API_KEY)'\)/u,
+  );
+  assert.ok(entry.includes('maxAttempts: 1'));
+  assert.ok(entry.includes('DEV44_SAGEMAKER_ENDPOINT_NAME'));
+  assert.match(
+    read('supabase/config.toml'),
+    /\[functions\.dev_flow_embedding_recovery\]\s+verify_jwt = false/u,
+  );
+});
+
+test('the Dev adapter owns sockets from the same pinned driver', () => {
+  const { imports } = json('supabase/functions/deno.json');
+  assert.match(imports.postgres, /\/mod\.js$/u);
+  assert.equal(imports['postgres-socket'], new URL('polyfills.js', imports.postgres).href);
 });

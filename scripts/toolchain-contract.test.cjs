@@ -78,6 +78,7 @@ test('pins the latest reviewed Edge-compatible runtime dependency graph', () => 
     '@supabase/supabase-js@2': /^jsr:@supabase\/supabase-js@2\.\d+\.\d+$/u,
     '@upstash/redis': /^https:\/\/esm\.sh\/@upstash\/redis@1\.\d+\.\d+$/u,
     postgres: /^https:\/\/deno\.land\/x\/postgresjs@v3\.\d+\.\d+\/mod\.js$/u,
+    'postgres-socket': /^https:\/\/deno\.land\/x\/postgresjs@v3\.\d+\.\d+\/polyfills\.js$/u,
     redis: /^jsr:@db\/redis@0\.\d+\.\d+$/u,
     zod: /^npm:\/zod@4\.\d+\.\d+$/u,
   };
