@@ -33,11 +33,15 @@ Deno.test('Flow recovery DB admits only the dedicated Dev URL and bounded exclus
   for (const changes of [
     { SUPABASE_URL: 'https://production.supabase.co' },
     { SUPABASE_DB_URL: 'postgres://fixture@localhost/postgres' },
-    { SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/other' },
+    {
+      SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/other',
+    },
     {
       SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/postgres?host=localhost',
     },
-    { SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/postgres?port=5433' },
+    {
+      SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/postgres?port=5433',
+    },
     {
       SUPABASE_DB_URL:
         'postgres://fixture@db.' +
@@ -53,7 +57,9 @@ Deno.test('Flow recovery DB admits only the dedicated Dev URL and bounded exclus
         'postgres://postgres@db.' + project + '.supabase.co/postgres?sslmode=' + mode,
     })),
     { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: '[]' },
-    { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: JSON.stringify(Array(136).fill('0'.repeat(64))) },
+    {
+      DEV_FLOW_RECOVERY_EXCLUDED_SHA256: JSON.stringify(Array(136).fill('0'.repeat(64))),
+    },
     { DEV_FLOW_RECOVERY_EXCLUDED_SHA256: ' '.repeat(16385) },
   ]) {
     const env: Record<string, string | undefined> = { ...values, ...changes };
@@ -87,7 +93,11 @@ Deno.test({
       database: 'postgres',
       max: 1,
       connect_timeout: 5,
-      connection: { statement_timeout: 10000, transaction_timeout: 30000, lock_timeout: 3000 },
+      connection: {
+        statement_timeout: 10000,
+        transaction_timeout: 30000,
+        lock_timeout: 3000,
+      },
       ssl: false,
       onnotice: () => {},
     });
@@ -510,3 +520,144 @@ Deno.test({
     }
   },
 });
+
+Deno.test(
+  'Flow recovery isolates metadata from the pinned PostgreSQL parser and ambient PG defaults',
+  async () => {
+    const { devFlowRecoveryConnectionOptions } =
+      await import('../supabase/functions/_shared/dev_flow_embedding_recovery_db.ts');
+    const values = await environment();
+    const raw = 'postgresql://fixture:p%40ss%2525@db.' + project + '.supabase.co:6543/postgres';
+    const hints =
+      '?sslmode=require&sslrootcert=system&application_name=untrusted-label' +
+      '&connect_timeout=99&pgbouncer=true&future_metadata=opaque&max=999&prepare=true';
+    const supplied = { ...values, SUPABASE_DB_URL: raw + hints };
+    const selected = devFlowRecoveryConnectionOptions(
+      (key) => supplied[key as keyof typeof supplied],
+    );
+    assertEquals(selected.hostname, 'db.' + project + '.supabase.co');
+    assertEquals(selected.port, 6543);
+    assertEquals(selected.database, 'postgres');
+    assertEquals(selected.username, 'fixture');
+    assertEquals(selected.password(), 'p@ss%25');
+    assertEquals(selected.ssl, 'verify-full');
+    assertEquals(selected.prepare, false);
+    assertEquals(selected.max, 1);
+    assertEquals(selected.connect_timeout, 5);
+    assertEquals(selected.connection, {
+      application_name: 'dev-flow-embedding-recovery',
+      statement_timeout: 10000,
+      transaction_timeout: 30000,
+      lock_timeout: 3000,
+    });
+    const keys = [
+      'PGHOST',
+      'PGPORT',
+      'PGUSER',
+      'PGUSERNAME',
+      'PGPASSWORD',
+      'PGDATABASE',
+      'PGSSL',
+      'PGAPPNAME',
+      'PGTARGETSESSIONATTRS',
+    ];
+    const prior = new Map(keys.map((key) => [key, Deno.env.get(key)]));
+    try {
+      for (const key of keys) Deno.env.set(key, 'untrusted');
+      Deno.env.set('PGSSL', 'disable');
+      const { pooled: _pooled, ...options } = selected;
+      const driver = postgres(options);
+      try {
+        assertEquals(driver.options.host, ['db.' + project + '.supabase.co']);
+        assertEquals(driver.options.port, [6543]);
+        assertEquals(driver.options.database, 'postgres');
+        assertEquals(driver.options.user, 'fixture');
+        assertEquals(driver.options.ssl, 'verify-full');
+        assertEquals(driver.options.prepare, false);
+        assertEquals(driver.options.max, 1);
+        assertEquals(driver.options.connect_timeout, 5);
+        assertEquals(driver.options.target_session_attrs, 'read-write');
+        assertEquals(driver.options.connection, selected.connection);
+        assertEquals(typeof driver.options.pass, 'function');
+        assertEquals((driver.options.pass as unknown as () => string)(), 'p@ss%25');
+        assertEquals(
+          Object.keys(driver.options.connection).sort(),
+          ['application_name', 'statement_timeout', 'transaction_timeout', 'lock_timeout'].sort(),
+        );
+      } finally {
+        await driver.end();
+      }
+      const noPassword = devFlowRecoveryConnectionOptions(
+        (key) =>
+          ({
+            ...values,
+            SUPABASE_DB_URL: 'postgres://fixture@db.' + project + '.supabase.co/postgres',
+          })[key],
+      );
+      const { pooled: _empty, ...emptyOptions } = noPassword;
+      const emptyDriver = postgres(emptyOptions);
+      try {
+        assertEquals((emptyDriver.options.pass as unknown as () => string)(), '');
+      } finally {
+        await emptyDriver.end();
+      }
+    } finally {
+      for (const [key, value] of prior) {
+        if (value === undefined) Deno.env.delete(key);
+        else Deno.env.set(key, value);
+      }
+    }
+  },
+);
+
+Deno.test(
+  'Flow recovery database query refusals expose bounded categories without input values',
+  async () => {
+    const values = await environment();
+    const base = 'postgres://fixture@db.' + project + '.supabase.co/postgres?';
+    const cases: Array<[string, string]> = [
+      ['host=localhost', 'ROUTE'],
+      ['Host=localhost', 'ROUTE'],
+      ['%68ost=localhost', 'ROUTE'],
+      ['port=5433', 'ROUTE'],
+      ['dbname=other', 'ROUTE'],
+      ['user=other', 'ROUTE'],
+      ['password=private-probe', 'ROUTE'],
+      ['socket=%2Ftmp%2Fprivate-probe', 'ROUTE'],
+      ['options=-c%20role%3Dprivate-probe', 'STARTUP'],
+      ['role=private-probe', 'STARTUP'],
+      ['statement_timeout=0', 'STARTUP'],
+      ['search_path=public', 'STARTUP'],
+      ['sslmode=disable', 'TLS'],
+      ['sslmode=allow', 'TLS'],
+      ['sslmode=prefer', 'TLS'],
+      ['sslmode=verify-ca', 'TLS'],
+      ['ssl=false', 'TLS'],
+      ['sslrootcert=%2Ftmp%2Fprivate-probe', 'TLS'],
+      ['sslkey=%2Ftmp%2Fprivate-probe', 'TLS'],
+      ['sslnegotiation=direct', 'TLS'],
+      ['sslmode=require&SSLMODE=disable', 'DUPLICATE'],
+      ['future_metadata=one&future_metadata=two', 'DUPLICATE'],
+      ['pgbouncer=private-probe', 'METADATA'],
+      ['application_name=', 'METADATA'],
+      ['future_metadata=%00', 'METADATA'],
+      ['future_metadata=' + 'x'.repeat(1025), 'METADATA'],
+      [Array.from({ length: 33 }, (_, i) => 'metadata' + i + '=x').join('&'), 'METADATA'],
+    ];
+    for (const [query, category] of cases) {
+      const error = assertThrows(() =>
+        devFlowRecoveryDatabase(
+          (key) =>
+            ({
+              ...values,
+              SUPABASE_DB_URL: base + query,
+            })[key],
+        ),
+      );
+      assert(error instanceof Error);
+      assertEquals(error.message, 'DEV_DATABASE_PARAMETER_' + category);
+      assert(!error.message.includes('private-probe'));
+      assert(!error.message.includes('postgres://'));
+    }
+  },
+);
