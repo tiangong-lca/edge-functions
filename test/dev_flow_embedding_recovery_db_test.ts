@@ -661,3 +661,149 @@ Deno.test(
     }
   },
 );
+
+Deno.test(
+  'a current exact Dev binding only isolates recognized libpq modes while forcing verified TLS',
+  async () => {
+    const { devFlowRecoveryConnectionOptions } =
+      await import('../supabase/functions/_shared/dev_flow_embedding_recovery_db.ts');
+    const values = await environment();
+    for (const mode of ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']) {
+      const url = values.SUPABASE_DB_URL + '?sslmode=' + mode;
+      const bound = {
+        schema: 'dev-flow-verified-tls.v1',
+        projectRef: project,
+        managedUrlSha256: await sha(url),
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        verifiedOnly: true,
+      };
+      const selected = devFlowRecoveryConnectionOptions(
+        (key) =>
+          ({
+            ...values,
+            SUPABASE_DB_URL: url,
+            DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING: JSON.stringify(bound),
+          })[key],
+      );
+      await selected.verifyManagedUrl!();
+      assertEquals(selected.ssl, 'verify-full');
+      assertEquals(selected.connection.application_name, 'dev-flow-embedding-recovery');
+      assertEquals(selected.hostname, 'db.' + project + '.supabase.co');
+      assertEquals(selected.database, 'postgres');
+      const { pooled: _pooled, verifyManagedUrl: _binding, ...options } = selected;
+      const driver = postgres(options);
+      try {
+        assertEquals(driver.options.ssl, 'verify-full');
+        assertEquals(Object.keys(driver.options.connection).sort(), [
+          'application_name',
+          'lock_timeout',
+          'statement_timeout',
+          'transaction_timeout',
+        ]);
+      } finally {
+        await driver.end();
+      }
+    }
+  },
+);
+
+Deno.test(
+  'a changed managed URL or an expired binding cannot create any socket or transaction',
+  async () => {
+    const values = await environment();
+    const exact = values.SUPABASE_DB_URL + '?sslmode=disable';
+    const base = {
+      schema: 'dev-flow-verified-tls.v1',
+      projectRef: project,
+      managedUrlSha256: await sha(exact),
+      expiresAt: new Date(Date.now() + 300000).toISOString(),
+      verifiedOnly: true,
+    };
+    let connected = false,
+      callback = false;
+    const mismatched = devFlowRecoveryDatabase(
+      (key) =>
+        ({
+          ...values,
+          SUPABASE_DB_URL: exact + '&future_metadata=changed',
+          DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING: JSON.stringify(base),
+        })[key],
+      () => {
+        connected = true;
+      },
+    );
+    const failure = await assertRejects(() =>
+      mismatched.transaction(() => {
+        callback = true;
+        return Promise.resolve(null);
+      }),
+    );
+    assert(failure instanceof Error);
+    assertEquals(failure.message, 'DEV_DATABASE_TLS_BINDING_MISMATCH');
+    assertEquals(connected, false);
+    assertEquals(callback, false);
+    for (const changes of [
+      { projectRef: 'another-project' },
+      { verifiedOnly: false },
+      { managedUrlSha256: 'bad' },
+      { expiresAt: new Date(Date.now() - 1000).toISOString() },
+      { expiresAt: new Date(Date.now() + 86401000).toISOString() },
+      { extra: 'unsupported' },
+      { expiresAt: 'tomorrow' },
+    ]) {
+      const error = assertThrows(() =>
+        devFlowRecoveryDatabase(
+          (key) =>
+            ({
+              ...values,
+              SUPABASE_DB_URL: exact,
+              DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING: JSON.stringify({ ...base, ...changes }),
+            })[key],
+        ),
+      );
+      assert(error instanceof Error);
+      assertEquals(error.message, 'DEV_DATABASE_TLS_BINDING');
+    }
+  },
+);
+
+Deno.test(
+  'an exact managed digest never allows certificate paths, roles or endpoint overrides',
+  async () => {
+    const values = await environment();
+    for (const [query, category] of [
+      ['sslmode=invalid', 'TLS'],
+      ['sslrootcert=%2Ftmp%2Fsynthetic', 'TLS'],
+      ['sslcert=%2Ftmp%2Fsynthetic', 'TLS'],
+      ['sslkey=%2Ftmp%2Fsynthetic', 'TLS'],
+      ['channel_binding=require', 'TLS'],
+      ['sslnegotiation=direct', 'TLS'],
+      ['host=localhost', 'ROUTE'],
+      ['password=synthetic', 'ROUTE'],
+      ['options=-c%20role%3Dsynthetic', 'STARTUP'],
+      ['role=synthetic', 'STARTUP'],
+      ['sslmode=disable&sslmode=require', 'DUPLICATE'],
+    ]) {
+      const url = values.SUPABASE_DB_URL + '?' + query;
+      const binding = {
+        schema: 'dev-flow-verified-tls.v1',
+        projectRef: project,
+        managedUrlSha256: await sha(url),
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        verifiedOnly: true,
+      };
+      const error = assertThrows(() =>
+        devFlowRecoveryDatabase(
+          (key) =>
+            ({
+              ...values,
+              SUPABASE_DB_URL: url,
+              DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING: JSON.stringify(binding),
+            })[key],
+        ),
+      );
+      assert(error instanceof Error);
+      assertEquals(error.message, 'DEV_DATABASE_PARAMETER_' + category);
+    }
+  },
+);
