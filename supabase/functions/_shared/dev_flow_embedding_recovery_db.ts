@@ -144,8 +144,54 @@ function excludedIdentities(env: FlowRecoveryEnv): Set<string> {
   return new Set(items as string[]);
 }
 
-function validateRuntime(env: FlowRecoveryEnv) {
-  const project = new URL(env('SUPABASE_URL') ?? 'https://disabled.invalid');
+function managedTlsBinding(env: FlowRecoveryEnv, url: string): (() => Promise<void>) | null {
+  const raw = env('DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING');
+  if (raw === undefined) return null;
+  let value: unknown;
+  try {
+    if (new TextEncoder().encode(raw).length > 1024) throw error('DEV_DATABASE_TLS_BINDING');
+    value = JSON.parse(raw);
+  } catch {
+    throw error('DEV_DATABASE_TLS_BINDING');
+  }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).sort().join(',') !==
+      'expiresAt,managedUrlSha256,projectRef,schema,verifiedOnly'
+  )
+    throw error('DEV_DATABASE_TLS_BINDING');
+  const binding = value as Record<string, unknown>;
+  const expires = typeof binding.expiresAt === 'string' ? Date.parse(binding.expiresAt) : NaN;
+  const valid = () =>
+    Number.isFinite(expires) && expires > Date.now() && expires <= Date.now() + 86400000;
+  if (
+    binding.schema !== 'dev-flow-verified-tls.v1' ||
+    binding.projectRef !== DEV44_PROJECT_REF ||
+    binding.verifiedOnly !== true ||
+    typeof binding.expiresAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(binding.expiresAt) ||
+    typeof binding.managedUrlSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(binding.managedUrlSha256) ||
+    !valid()
+  )
+    throw error('DEV_DATABASE_TLS_BINDING');
+  return async () => {
+    if (!valid()) throw error('DEV_DATABASE_TLS_BINDING');
+    if ((await digest(url)) !== binding.managedUrlSha256)
+      throw error('DEV_DATABASE_TLS_BINDING_MISMATCH');
+    if (!valid()) throw error('DEV_DATABASE_TLS_BINDING');
+  };
+}
+
+export function devFlowRecoveryConnectionOptions(env: FlowRecoveryEnv) {
+  let project: URL;
+  try {
+    project = new URL(env('SUPABASE_URL') ?? 'https://disabled.invalid');
+  } catch {
+    throw error('DEV_ONLY');
+  }
   if (
     project.href !== 'https://' + DEV44_PROJECT_REF + '.supabase.co/' ||
     project.username ||
@@ -153,12 +199,23 @@ function validateRuntime(env: FlowRecoveryEnv) {
   )
     throw error('DEV_ONLY');
   const url = env('SUPABASE_DB_URL') ?? '';
+  if (new TextEncoder().encode(url).length > 16384) throw error('DEV_DATABASE_REQUIRED');
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     throw error('DEV_DATABASE_REQUIRED');
   }
+  let username: string;
+  let password: string;
+  try {
+    username = decodeURIComponent(parsed.username);
+    password = decodeURIComponent(parsed.password);
+  } catch {
+    throw error('DEV_DATABASE_REQUIRED');
+  }
+  if (!username || /[\0\r\n]/.test(username) || /[\0\r\n]/.test(password))
+    throw error('DEV_DATABASE_REQUIRED');
   if (
     !['postgres:', 'postgresql:'].includes(parsed.protocol) ||
     parsed.pathname !== '/postgres' ||
@@ -166,32 +223,104 @@ function validateRuntime(env: FlowRecoveryEnv) {
     !(
       parsed.hostname === 'db.' + DEV44_PROJECT_REF + '.supabase.co' ||
       (parsed.hostname.endsWith('.pooler.supabase.com') &&
-        decodeURIComponent(parsed.username).endsWith('.' + DEV44_PROJECT_REF))
+        username.endsWith('.' + DEV44_PROJECT_REF))
     )
   )
     throw error('DEV_DATABASE_REQUIRED');
+  const verifyManagedUrl = managedTlsBinding(env, url);
   const names = new Set<string>();
-  for (const [name, value] of parsed.searchParams) {
-    if (names.has(name)) throw error('DEV_DATABASE_PARAMETERS');
+  let pooled = false;
+  for (const [rawName, value] of parsed.searchParams) {
+    const name = rawName.toLowerCase();
+    if (names.has(name)) throw error('DEV_DATABASE_PARAMETER_DUPLICATE');
     names.add(name);
-    const valid =
-      (name === 'sslmode' && ['require', 'verify-full'].includes(value)) ||
-      (name === 'connect_timeout' && /^[1-9][0-9]?$/.test(value)) ||
-      (name === 'application_name' &&
-        value.length > 0 &&
-        value.length <= 128 &&
-        !value.includes('\0')) ||
-      (name === 'pgbouncer' && ['true', 'false'].includes(value));
-    if (!valid) throw error('DEV_DATABASE_PARAMETERS');
+    if (
+      names.size > 32 ||
+      !/^[a-z][a-z0-9_]{0,63}$/.test(name) ||
+      value.length > 1024 ||
+      /[\0\r\n]/.test(value)
+    )
+      throw error('DEV_DATABASE_PARAMETER_METADATA');
+    if (
+      [
+        'host',
+        'hostaddr',
+        'hostname',
+        'port',
+        'database',
+        'db',
+        'dbname',
+        'user',
+        'username',
+        'password',
+        'pass',
+        'service',
+        'servicefile',
+        'path',
+        'socket',
+      ].includes(name)
+    )
+      throw error('DEV_DATABASE_PARAMETER_ROUTE');
+    if (name.startsWith('ssl') || name === 'channel_binding') {
+      const strong =
+        ((name === 'sslmode' || name === 'ssl') && ['require', 'verify-full'].includes(value)) ||
+        (name === 'sslrootcert' && value === 'system');
+      const managedLibpqMode =
+        verifyManagedUrl !== null &&
+        name === 'sslmode' &&
+        ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(value);
+      if (!strong && !managedLibpqMode) throw error('DEV_DATABASE_PARAMETER_TLS');
+    } else if (
+      [
+        'options',
+        'role',
+        'search_path',
+        'session_authorization',
+        'replication',
+        'statement_timeout',
+        'lock_timeout',
+        'transaction_timeout',
+        'idle_in_transaction_session_timeout',
+        'client_encoding',
+      ].includes(name)
+    ) {
+      throw error('DEV_DATABASE_PARAMETER_STARTUP');
+    } else if (name === 'pgbouncer') {
+      if (!['true', 'false'].includes(value)) throw error('DEV_DATABASE_PARAMETER_METADATA');
+      pooled = value === 'true';
+    } else if (
+      (name === 'connect_timeout' && !/^[1-9][0-9]?$/.test(value)) ||
+      (name === 'application_name' && (value.length === 0 || value.length > 128))
+    ) {
+      throw error('DEV_DATABASE_PARAMETER_METADATA');
+    }
+    // Unrecognized bounded metadata is deliberately discarded. No URL query
+    // reaches the driver, startup parameters, socket, TLS, or session options.
   }
   const port = parsed.port ? Number(parsed.port) : 5432;
   if (![5432, 6543].includes(port)) throw error('DEV_DATABASE_REQUIRED');
-  const pooled = parsed.searchParams.get('pgbouncer') === 'true';
-  // This compatibility flag is a client hint, not a server startup parameter.
-  parsed.searchParams.delete('pgbouncer');
-  // Metadata never selects a weaker mode; the actual driver option is fixed.
-  parsed.searchParams.delete('sslmode');
-  return { url: parsed.href, pooled, target: { hostname: parsed.hostname, port } };
+  return {
+    verifyManagedUrl,
+    ...embeddingFtPostgresOptions(),
+    ssl: 'verify-full' as const,
+    sslnegotiation: null,
+    connect_timeout: 5,
+    target_session_attrs: 'read-write' as const,
+    prepare: !pooled,
+    connection: {
+      application_name: 'dev-flow-embedding-recovery',
+      statement_timeout: 10000,
+      transaction_timeout: 30000,
+      lock_timeout: 3000,
+    },
+    hostname: parsed.hostname,
+    port,
+    database: 'postgres',
+    username,
+    // A function keeps an explicitly empty password from falling back to PGPASSWORD.
+    password: () => password,
+    pooled,
+  };
 }
 
 /** The optional connector is for owned local fixtures; runtime admission still applies. */
@@ -199,7 +328,8 @@ export function devFlowRecoveryDatabase(
   env: FlowRecoveryEnv,
   transport?: FlowRecoveryTransport,
 ): FlowRecoveryDatabase {
-  const { url, pooled, target } = validateRuntime(env);
+  const { pooled: _pooled, verifyManagedUrl, ...identity } = devFlowRecoveryConnectionOptions(env);
+  const target = { hostname: identity.hostname, port: identity.port };
   const excluded = excludedIdentities(env);
   const plaintextUnix =
     typeof transport === 'object' &&
@@ -211,23 +341,17 @@ export function devFlowRecoveryDatabase(
   const connector = typeof transport === 'function' ? transport : transport?.connect;
   return {
     async transaction<T>(work: (tx: FlowRecoveryTransaction) => Promise<T>): Promise<T> {
+      // The trusted operator binding is rechecked before any socket or SQL can exist.
+      await verifyManagedUrl?.();
       const sockets = ownedSockets(target, connector, plaintextUnix);
       const options = {
-        ...embeddingFtPostgresOptions(),
-        connect_timeout: 5,
-        // An explicit option overrides URL and PGSSL in the pinned 3.4.8 parser.
-        ssl: plaintextUnix ? false : ('verify-full' as const),
-        prepare: !pooled,
+        ...identity,
+        // No parsed URL, query string, or ambient TLS mode reaches this driver.
+        ssl: plaintextUnix ? false : identity.ssl,
         socket: async () => await sockets.connect(),
-        connection: {
-          application_name: 'dev-flow-embedding-recovery',
-          statement_timeout: 10000,
-          transaction_timeout: 30000,
-          lock_timeout: 3000,
-        },
       };
       // The pinned runtime supports socket; its bundled declaration omits it.
-      const client = postgres(url, options);
+      const client = postgres(options);
       try {
         return (await client.begin(async (connection) => {
           const sql = connection as unknown as Sql;
