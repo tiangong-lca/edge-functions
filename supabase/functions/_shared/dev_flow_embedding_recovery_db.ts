@@ -144,6 +144,47 @@ function excludedIdentities(env: FlowRecoveryEnv): Set<string> {
   return new Set(items as string[]);
 }
 
+function managedTlsBinding(env: FlowRecoveryEnv, url: string): (() => Promise<void>) | null {
+  const raw = env('DEV_FLOW_RECOVERY_DATABASE_TLS_BINDING');
+  if (raw === undefined) return null;
+  let value: unknown;
+  try {
+    if (new TextEncoder().encode(raw).length > 1024) throw error('DEV_DATABASE_TLS_BINDING');
+    value = JSON.parse(raw);
+  } catch {
+    throw error('DEV_DATABASE_TLS_BINDING');
+  }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).sort().join(',') !==
+      'expiresAt,managedUrlSha256,projectRef,schema,verifiedOnly'
+  )
+    throw error('DEV_DATABASE_TLS_BINDING');
+  const binding = value as Record<string, unknown>;
+  const expires = typeof binding.expiresAt === 'string' ? Date.parse(binding.expiresAt) : NaN;
+  const valid = () =>
+    Number.isFinite(expires) && expires > Date.now() && expires <= Date.now() + 86400000;
+  if (
+    binding.schema !== 'dev-flow-verified-tls.v1' ||
+    binding.projectRef !== DEV44_PROJECT_REF ||
+    binding.verifiedOnly !== true ||
+    typeof binding.expiresAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(binding.expiresAt) ||
+    typeof binding.managedUrlSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(binding.managedUrlSha256) ||
+    !valid()
+  )
+    throw error('DEV_DATABASE_TLS_BINDING');
+  return async () => {
+    if (!valid()) throw error('DEV_DATABASE_TLS_BINDING');
+    if ((await digest(url)) !== binding.managedUrlSha256)
+      throw error('DEV_DATABASE_TLS_BINDING_MISMATCH');
+    if (!valid()) throw error('DEV_DATABASE_TLS_BINDING');
+  };
+}
+
 export function devFlowRecoveryConnectionOptions(env: FlowRecoveryEnv) {
   let project: URL;
   try {
@@ -186,6 +227,7 @@ export function devFlowRecoveryConnectionOptions(env: FlowRecoveryEnv) {
     )
   )
     throw error('DEV_DATABASE_REQUIRED');
+  const verifyManagedUrl = managedTlsBinding(env, url);
   const names = new Set<string>();
   let pooled = false;
   for (const [rawName, value] of parsed.searchParams) {
@@ -223,7 +265,11 @@ export function devFlowRecoveryConnectionOptions(env: FlowRecoveryEnv) {
       const strong =
         ((name === 'sslmode' || name === 'ssl') && ['require', 'verify-full'].includes(value)) ||
         (name === 'sslrootcert' && value === 'system');
-      if (!strong) throw error('DEV_DATABASE_PARAMETER_TLS');
+      const managedLibpqMode =
+        verifyManagedUrl !== null &&
+        name === 'sslmode' &&
+        ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'].includes(value);
+      if (!strong && !managedLibpqMode) throw error('DEV_DATABASE_PARAMETER_TLS');
     } else if (
       [
         'options',
@@ -254,6 +300,7 @@ export function devFlowRecoveryConnectionOptions(env: FlowRecoveryEnv) {
   const port = parsed.port ? Number(parsed.port) : 5432;
   if (![5432, 6543].includes(port)) throw error('DEV_DATABASE_REQUIRED');
   return {
+    verifyManagedUrl,
     ...embeddingFtPostgresOptions(),
     ssl: 'verify-full' as const,
     sslnegotiation: null,
@@ -281,7 +328,7 @@ export function devFlowRecoveryDatabase(
   env: FlowRecoveryEnv,
   transport?: FlowRecoveryTransport,
 ): FlowRecoveryDatabase {
-  const { pooled: _pooled, ...identity } = devFlowRecoveryConnectionOptions(env);
+  const { pooled: _pooled, verifyManagedUrl, ...identity } = devFlowRecoveryConnectionOptions(env);
   const target = { hostname: identity.hostname, port: identity.port };
   const excluded = excludedIdentities(env);
   const plaintextUnix =
@@ -294,6 +341,8 @@ export function devFlowRecoveryDatabase(
   const connector = typeof transport === 'function' ? transport : transport?.connect;
   return {
     async transaction<T>(work: (tx: FlowRecoveryTransaction) => Promise<T>): Promise<T> {
+      // The trusted operator binding is rechecked before any socket or SQL can exist.
+      await verifyManagedUrl?.();
       const sockets = ownedSockets(target, connector, plaintextUnix);
       const options = {
         ...identity,
