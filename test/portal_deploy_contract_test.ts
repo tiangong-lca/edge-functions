@@ -281,7 +281,7 @@ Deno.test('Portal transport is pinned to reviewed Supabase CLI source evidence',
     devDependencies: { supabase: string };
   };
   const fixture = JSON.parse(
-    await Deno.readTextFile('./test/fixtures/supabase-cli-v3.5.0-functions-transport.json'),
+    await Deno.readTextFile('./test/fixtures/supabase-cli-v3.6.0-functions-transport.json'),
   ) as {
     schemaVersion: string;
     cliVersion: string;
@@ -319,16 +319,16 @@ Deno.test('Portal transport is pinned to reviewed Supabase CLI source evidence',
       },
       {
         path: 'apps/cli/src/shared/functions/serve.ts',
-        gitBlobSha: '8aee423d6ba36a3feb054f1b7ed8c3217ab7c437',
+        gitBlobSha: '51617f7a55fb268f4007b79eec78170d6e6ddc51',
       },
       {
         path: 'apps/cli/src/shared/functions/serve.main.ts',
-        gitBlobSha: 'b562e0ebf74b0dae61ad841e6ecd20ea35745543',
+        gitBlobSha: 'b10fa41984288f5f0f2c380a40f43e6b6cb46345',
       },
     ],
   );
   for (const source of fixture.sources) {
-    assertEquals(source.url, `https://github.com/supabase/cli/blob/v3.5.0/${source.path}`);
+    assertEquals(source.url, `https://github.com/supabase/cli/blob/v3.6.0/${source.path}`);
   }
 
   const runtime = await Deno.readTextFile(

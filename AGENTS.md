@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-16
-lastReviewedCommit: 60cb4d5e318aec64c3d323598944a1aab9e8f670
-lastReviewedNote: 'Edge #671 verified the optional short-lived managed Dev binding, required certificate and host verification, refusal paths and operator cleanup. Edge #669 reviewed Dev-only driver parameter isolation, verified TLS and explicit startup settings. Edge #666 reviewed the separate Dev Flow route, exact manifest membership, atomic acknowledgement and deployment guard. Edge #662 reviewed explicit actor-bound historical artifact reads with private storage integrity and no compute fallback. Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: 2f1df53ee04838a5d80141e8de1ba32d18ba8948
+lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md
@@ -104,7 +104,7 @@ Do not start from repo landing prose or raw function inventories when the core c
 
 Keep these entry-level facts in `AGENTS.md`. Use `README.md` and `docs/agents/repo-validation.md` for the full setup and proof details.
 
-- authoritative runtime/compiler: Deno `2.1.4` with its actual bundled TypeScript `5.6.2`, matching the selected Supabase CLI `3.5.0` / Edge Runtime `1.80.0` qualification target; this repository does not install or claim TypeScript 7
+- authoritative runtime/compiler: Deno `2.1.4` with its actual bundled TypeScript `5.6.2`, matching the selected Supabase CLI `3.6.0` / Edge Runtime `1.81.0` qualification target; this repository does not install or claim TypeScript 7
 - auxiliary package manager/runtime: pnpm `11.24.0` on Node `24.19.0`, retained for the exact Supabase CLI, Prettier, and Node validation wrappers only
 - latest reviewed import graph: SageMaker and Result archive S3 client/presigner AWS SDK `3.1167.0`, OpenAI `7.55.0`, Supabase JSR `2.119.0`, Upstash Redis `1.38.3`, Deno Redis `0.43.0`, Zod `4.6.7`, and Prettier `3.9.10`; every live Supabase JS import uses the mapped `@supabase/supabase-js@2` alias and every Functions JS type import uses `@supabase/functions-js/edge-runtime.d.ts`; direct JSR, npm, HTTPS or other SDK specifiers are forbidden so clients and error constructors share one exact module identity; full dependency refreshes require `pnpm outdated` and exact-Deno `deno outdated --latest` to be empty; scoped additions pin the latest compatible stable version without upgrading unrelated packages
 - local serve command: `pnpm start`
