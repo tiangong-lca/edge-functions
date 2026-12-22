@@ -13,7 +13,7 @@ test('the CLI major matrix actually exercises the qualified old and proposed new
   const variants = json('test/fixtures/stack-qualification/cli3-case.json');
   assert.deepEqual(variants, {
     baseline: { cli: '2.121.0', runtime: '1.77.4', postgres: '17.11.0.004' },
-    candidate: { cli: '3.5.0', runtime: '1.80.0', postgres: '17.12.0.006' },
+    candidate: { cli: '3.6.0', runtime: '1.81.0', postgres: '17.12.0.006' },
   });
   const pkg = json('package.json');
   assert.equal(variants.candidate.cli, pkg.devDependencies.supabase);
@@ -202,6 +202,18 @@ test('the historical source fixtures retain their reviewed exact bytes', () => {
     [
       'test/fixtures/supabase-edge-runtime-v1.78.1-deno.json',
       'cb319e8b9a027acc93e2752c3a702431ba216bece013d914c8ddcd9a19f9cd0d',
+    ],
+    [
+      'test/fixtures/supabase-cli-v3.5.0-functions-transport.json',
+      'b5c39292ee740a985af74dc3dba8a2aa95f663d78cc4bb61f55a084171c5dc42',
+    ],
+    [
+      'test/fixtures/supabase-cli-v3.5.0-branches-output.json',
+      '4cbde3c70836ba60f3c8e7359a5088e7b9ceaa60b3f6be15552114e3902041b3',
+    ],
+    [
+      'test/fixtures/supabase-edge-runtime-v1.80.0-deno.json',
+      '7a4e58cd5d455d718f070030d2f9d9e54bf4c6956295f31edeeaf2d2b315e183',
     ],
   ])
     assert.equal(crypto.createHash('sha256').update(read(file)).digest('hex'), sha256);

@@ -1,8 +1,8 @@
 version: 1
 layout: repo
-lastReviewedAt: '2026-12-16'
-lastReviewedCommit: '60cb4d5e318aec64c3d323598944a1aab9e8f670'
-lastReviewedNote: 'Edge #671 verified the optional short-lived managed Dev binding, required certificate and host verification, refusal paths and operator cleanup. Edge #669 reviewed Dev-only driver parameter isolation, verified TLS and explicit startup settings. Edge #666 reviewed the separate Dev Flow route, exact manifest membership, atomic acknowledgement and deployment guard. Edge #662 reviewed explicit actor-bound historical artifact reads with private storage integrity and no compute fallback. Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: '2026-12-22'
+lastReviewedCommit: '2f1df53ee04838a5d80141e8de1ba32d18ba8948'
+lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 
 # Keep deterministic governance facts here.
 # AGENTS.md stays as the repo contract entrypoint.
