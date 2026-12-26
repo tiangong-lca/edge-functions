@@ -37,8 +37,8 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-22
-lastReviewedCommit: 2f1df53ee04838a5d80141e8de1ba32d18ba8948
+lastReviewedAt: 2026-12-26
+lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
 lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 related:
   - ../../AGENTS.md
@@ -156,6 +156,8 @@ Non-JWT bearer values are sent only to Supabase claims verification and known in
 `data_product_results` adds the opt-in `processes_one_impact_exact` public reader for 1–100 unique Process ID/version references and one explicit impact UUID. It resolves the current public package once, caps anonymous POST bodies at 256 KiB (`readBoundedJsonBody`), skips unused process metadata queries (and skips `fetchPreviewMetadata` whenever no impact refs are needed), and returns ordered `{id, version, status, value, unit}` rows. Exact mode never selects a different impact; absent revisions/categories/cells return `missing` with null value, while finite zero and negative results remain `available`. Inconsistent snapshot/query bindings fail with `published_lcia_projection_invalid`. The legacy selected/ranked/all-impact projections retain their existing contracts. Deploy this additive reader before the Published Processes consumer release; it does not enqueue Solver work.
 
 ### Command-style app and admin endpoints
+
+`app_review_save_comment_draft` (#680) accepts optional `expectedCommentState: 0` and 64-hex `expectedRevisionChecksum` (normalized to lowercase) on the strict request schema while preserving Web `{ reviewId, json }` payloads, forwarding `p_expected_revision_checksum` only when provided and preserving database conflict/authorization codes verbatim.
 
 These endpoints usually share the same runtime skeleton:
 

@@ -123,6 +123,9 @@ export function buildReviewSaveCommentDraftRpcArgs(
     p_review_id: request.reviewId,
     p_json: request.json,
     p_audit: audit,
+    ...(request.expectedRevisionChecksum !== undefined
+      ? { p_expected_revision_checksum: request.expectedRevisionChecksum }
+      : {}),
   };
 }
 

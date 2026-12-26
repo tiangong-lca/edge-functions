@@ -37,8 +37,8 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-22
-lastReviewedCommit: 2f1df53ee04838a5d80141e8de1ba32d18ba8948
+lastReviewedAt: 2026-12-26
+lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
 lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 related:
   - ../../AGENTS.md
@@ -58,6 +58,10 @@ W04 introduces the separately versioned `lca.study-api.v2` authenticated `app_lc
 Run `deno test --config supabase/functions/deno.json --allow-env --allow-read test/lca_historical_read_test.ts test/lca_worker_projection_rpc_test.ts` for fixed-source private downloads, byte/digest/format guards, foreign actors, original IDs without a correction, binding changes, bundle scope and signed v2 row/column values. Keep authenticated handler entry tests alongside the pure readers. Synthetic fixtures do not prove hosted bucket policies or production actor access. Hosted admission separately verifies real sessions, deployed source, actual protected artifacts, both owner and non-owner requests and unchanged ordinary selection.
 
 ## Default Baseline
+
+### Review comment draft optimistic guards (#680)
+
+Run `deno test --config supabase/functions/deno.json --allow-env --allow-read test/app_review_comment_test.ts test/review_command_rpc_contract_test.ts`, followed by `pnpm lint` and `pnpm check`. Prove backwards compatibility for Web `{ reviewId, json }` requests (omitting `p_expected_revision_checksum`), strict validation of optional `expectedCommentState: 0` and 64-hex `expectedRevisionChecksum` (trimmed and lowercased), conditional audit recording, and verbatim propagation of `409 REVIEW_COMMENT_ALREADY_SUBMITTED`, `409 REVIEW_REVISION_MISMATCH`, `400 INVALID_REVISION_CHECKSUM`, and `403/42501`.
 
 For W04 run `deno test --config supabase/functions/deno.json --allow-read --allow-env test/study_runtime_test.ts`, followed by the canonical baseline. Preserve actual handler/SDK actor-api headers, strict v2 schema, fixed redacted errors, byte/time/cancellation bounds, source exact-version recovery, profile gates, server-only freeze consumption and artifact integrity plus authorization recheck. Real SQL concurrent CAS/idempotency/team revocation, lease-fenced Worker completion and exporter qualification remain independent integration gates; mocked RPCs do not establish them.
 

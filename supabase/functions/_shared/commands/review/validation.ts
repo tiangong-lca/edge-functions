@@ -50,6 +50,13 @@ export const revokeReviewerRequestSchema = reviewBaseSchema
 export const saveCommentDraftRequestSchema = reviewBaseSchema
   .extend({
     json: z.unknown(),
+    expectedCommentState: z.literal(0).optional(),
+    expectedRevisionChecksum: z
+      .string()
+      .trim()
+      .regex(/^[0-9a-f]{64}$/i, 'expectedRevisionChecksum must be a 64-character hex digest')
+      .transform((value) => value.toLowerCase())
+      .optional(),
   })
   .strict();
 
