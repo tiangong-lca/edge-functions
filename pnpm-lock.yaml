@@ -12,22 +12,22 @@ importers:
         specifier: 0.28.2
         version: 0.28.2
       prettier:
-        specifier: 3.10.1
-        version: 3.10.1
+        specifier: 3.10.3
+        version: 3.10.3
       supabase:
-        specifier: 3.5.0
-        version: 3.5.0
+        specifier: 3.6.0
+        version: 3.6.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
 
 packages:
 
-  '@ecies/ciphers@0.2.6':
-    resolution: {integrity: sha512-patgsRPKGkhhoBjETV4XxD0En4ui5fbX0hzayqI3M8tvNMGUoUvmyYAIWwlxBc1KX5cturfqByYdj5bYGRpN9g==}
+  '@ecies/ciphers@0.2.8':
+    resolution: {integrity: sha512-K+yXbP6YVHedSnEcWOYoXAGFpzcaZJ1MEIwUlpm1O9R9T6oQXpB1vHDUlgLZCj502592FSSP73NffXcMaTGKoA==}
     engines: {bun: '>=1', deno: '>=2.7.10', node: '>=16'}
     peerDependencies:
-      '@noble/ciphers': ^1.0.0
+      '@noble/ciphers': ^1.1.3
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -197,52 +197,56 @@ packages:
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
 
-  '@supabase/cli-darwin-arm64@3.5.0':
-    resolution: {integrity: sha512-cEC9ImsEApiOZn+h3l1lQV/zP9IkQn8TPYRIaGp1ktumLOXYZ8LBszqQoBu0hDaRomzns+2JkwfBLgWrLoHI3w==}
+  '@noble/hashes@1.8.2':
+    resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@supabase/cli-darwin-arm64@3.6.0':
+    resolution: {integrity: sha512-LRby/UerxYMIeEo4gJoC92Bef9ed2UujUlRFRKDjyAL4po0+ssb/4n9pkumOCk9x4Tip4paeHR1etSric8EZhQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@supabase/cli-darwin-x64@3.5.0':
-    resolution: {integrity: sha512-ypX5J0G7i9AoAUb8c8v5f0tGEp0XFxog/wKhUeXjZkD4Bm7f2lTk8MGbK3f7sKT/g3QWyberIfWEoeRsxueUiw==}
+  '@supabase/cli-darwin-x64@3.6.0':
+    resolution: {integrity: sha512-5f1ZPSHvdxj9iYzzaA7LPj9oLsGZHTQwls1vH6nqOAOcaWL4096iCM0wZfQjo+1iJOL3RJWHx2dI/r1GT9JPlg==}
     cpu: [x64]
     os: [darwin]
 
-  '@supabase/cli-linux-arm64-musl@3.5.0':
-    resolution: {integrity: sha512-qgVp0clcuz0qDwXIV+rqKrI9TZzfIKofOPSzC6C3uhGuuK/M+MSgtK8q9/DmUiA1pyfKAIjlZT60rbMgdHunQA==}
+  '@supabase/cli-linux-arm64-musl@3.6.0':
+    resolution: {integrity: sha512-2bpC4TsreL62L6hIsOw70jaJPSJOlKX7MKqTInhEYDsmPEEmRVsAzgy//C3F8+X77QE1fMrvK9xwo4AgipZSMQ==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@supabase/cli-linux-arm64@3.5.0':
-    resolution: {integrity: sha512-Z2TYsr91brmJPqnGaraFKvV9irFCdqxwQ06fi6CR4m9m5ObMbOhPdy1o+sDfDxGZlufVbtGWLKjamJpI/lnvZg==}
+  '@supabase/cli-linux-arm64@3.6.0':
+    resolution: {integrity: sha512-KGkesHJkPxr6/zP9+AIefG/nrHGO+gG44vMP8N/yq21K8/eucmNwYv8zWp/LsVCZUAP3qndaD3/SrgmZjFvK2g==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@supabase/cli-linux-x64-musl@3.5.0':
-    resolution: {integrity: sha512-/y4UdVaDBRU7yETeGPCRm7tbufv066gbY91P+bfo8E0Tvf3+DkcDZNqY5/2gU2emkgd05vuCIZwh/2SrteLkGQ==}
+  '@supabase/cli-linux-x64-musl@3.6.0':
+    resolution: {integrity: sha512-amVh5/eFNuPBzaprpJprjPTQHGfpHKsNcJgycRH+X8O2SoNDISx4f07wLY2mNwF3RILCkLyUwBfN/QeO7hBMow==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@supabase/cli-linux-x64@3.5.0':
-    resolution: {integrity: sha512-CtKVw0N6TcChxEzMig2n8VW4n5OTIesb8Drk4GWraTwF0qQ7xIv1ntpazMposrnZVF4FnKghOpE+4LSpOTnLUA==}
+  '@supabase/cli-linux-x64@3.6.0':
+    resolution: {integrity: sha512-/At/BWXOj8WdUu8jISetZDCmds1pjHOO/45sA4pprXRBjxpQ5GEZoAvIVlsyV1P2aXYaql/iQcygc9gEa0drDQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@supabase/cli-windows-arm64@3.5.0':
-    resolution: {integrity: sha512-qbtoxhFV+LSzHQ1T6v79623blEI9lE0qPMvWAuibPFpievEegkRWMutqgTMJciTZ2wxYuWz+WOob8djTfaJ0uA==}
+  '@supabase/cli-windows-arm64@3.6.0':
+    resolution: {integrity: sha512-GyVs+01UuegA+wNCRP0XAadCY5OXHt/Fbs6Xh5EJB78oiNWQSm76q5dY4idC62BcTdbKBuMyJImQOQbb8bwRxQ==}
     cpu: [arm64]
     os: [win32]
 
-  '@supabase/cli-windows-x64@3.5.0':
-    resolution: {integrity: sha512-eGo9tnvL3Fqihy8JfZYMAgyGjKJMqo84hT63+QN4RiwYaF04SD7l4RUrPf9TPozMWtRMvyrNHjb4EeWBv70C5g==}
+  '@supabase/cli-windows-x64@3.6.0':
+    resolution: {integrity: sha512-BrBikpCrO1dChq+nBTVz/wMH1zumfWMbAQ/tZMvyrAAD9WGkkefckI0Bqjpy/WLimy/BfrAKrF5eKp7u2sKAnw==}
     cpu: [x64]
     os: [win32]
 
-  eciesjs@0.5.0:
-    resolution: {integrity: sha512-s0J9SEVYAEPg7J63GFMApLYzPH9VNIQIyC6s15JpnqVc0TqcKWdbgFlnAweEBRyMmko2dcs2sfC83Hj4J43tuA==}
+  eciesjs@0.5.2:
+    resolution: {integrity: sha512-47luqpTJOnt3Kw0ITbkdpujKjzFAuSFKkDBnP7nh5sFFdI8H1+aCd8kpautobjS4fEa1Mw/ekAVMKC1xhcTAAA==}
     engines: {bun: '>=1', deno: '>=2.7.10', node: '>=16'}
 
   esbuild@0.28.2:
@@ -250,16 +254,16 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  jose@6.2.10:
-    resolution: {integrity: sha512-iiW7J9qRFlGxvCOIBDBDxFePQSn7ZMAnrYGhrrOo6siO/MIqwfyilLR27pkfDgUk+raLuzADS8A3S/KLBisc0g==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
-  prettier@3.10.1:
-    resolution: {integrity: sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==}
+  prettier@3.10.3:
+    resolution: {integrity: sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==}
     engines: {node: '>=14'}
     hasBin: true
 
-  supabase@3.5.0:
-    resolution: {integrity: sha512-jYB6vOVw5NSOlW8Hs0jXzjfe6p5gbmd0JaTzerST+CKqocB+uOfeT+ftVNjS9h7ykMq3emH51ueoAfG6K8jKWA==}
+  supabase@3.6.0:
+    resolution: {integrity: sha512-xgIqd8Tpvmd3ixT+0nhSy9j5R5NHCC+Jyx8kghoLVhNZIpcJ2djgvVT+y/e3UxqJBl6HMu/BcMSGMXNbC+y07A==}
     hasBin: true
 
   zod@4.6.7:
@@ -267,7 +271,7 @@ packages:
 
 snapshots:
 
-  '@ecies/ciphers@0.2.6(@noble/ciphers@1.3.0)':
+  '@ecies/ciphers@0.2.8(@noble/ciphers@1.3.0)':
     dependencies:
       '@noble/ciphers': 1.3.0
 
@@ -357,36 +361,38 @@ snapshots:
 
   '@noble/hashes@1.8.0': {}
 
-  '@supabase/cli-darwin-arm64@3.5.0':
+  '@noble/hashes@1.8.2': {}
+
+  '@supabase/cli-darwin-arm64@3.6.0':
     optional: true
 
-  '@supabase/cli-darwin-x64@3.5.0':
+  '@supabase/cli-darwin-x64@3.6.0':
     optional: true
 
-  '@supabase/cli-linux-arm64-musl@3.5.0':
+  '@supabase/cli-linux-arm64-musl@3.6.0':
     optional: true
 
-  '@supabase/cli-linux-arm64@3.5.0':
+  '@supabase/cli-linux-arm64@3.6.0':
     optional: true
 
-  '@supabase/cli-linux-x64-musl@3.5.0':
+  '@supabase/cli-linux-x64-musl@3.6.0':
     optional: true
 
-  '@supabase/cli-linux-x64@3.5.0':
+  '@supabase/cli-linux-x64@3.6.0':
     optional: true
 
-  '@supabase/cli-windows-arm64@3.5.0':
+  '@supabase/cli-windows-arm64@3.6.0':
     optional: true
 
-  '@supabase/cli-windows-x64@3.5.0':
+  '@supabase/cli-windows-x64@3.6.0':
     optional: true
 
-  eciesjs@0.5.0:
+  eciesjs@0.5.2:
     dependencies:
-      '@ecies/ciphers': 0.2.6(@noble/ciphers@1.3.0)
+      '@ecies/ciphers': 0.2.8(@noble/ciphers@1.3.0)
       '@noble/ciphers': 1.3.0
       '@noble/curves': 1.9.7
-      '@noble/hashes': 1.8.0
+      '@noble/hashes': 1.8.2
 
   esbuild@0.28.2:
     optionalDependencies:
@@ -417,22 +423,22 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
 
-  jose@6.2.10: {}
+  jose@6.3.1: {}
 
-  prettier@3.10.1: {}
+  prettier@3.10.3: {}
 
-  supabase@3.5.0:
+  supabase@3.6.0:
     dependencies:
-      eciesjs: 0.5.0
-      jose: 6.2.10
+      eciesjs: 0.5.2
+      jose: 6.3.1
     optionalDependencies:
-      '@supabase/cli-darwin-arm64': 3.5.0
-      '@supabase/cli-darwin-x64': 3.5.0
-      '@supabase/cli-linux-arm64': 3.5.0
-      '@supabase/cli-linux-arm64-musl': 3.5.0
-      '@supabase/cli-linux-x64': 3.5.0
-      '@supabase/cli-linux-x64-musl': 3.5.0
-      '@supabase/cli-windows-arm64': 3.5.0
-      '@supabase/cli-windows-x64': 3.5.0
+      '@supabase/cli-darwin-arm64': 3.6.0
+      '@supabase/cli-darwin-x64': 3.6.0
+      '@supabase/cli-linux-arm64': 3.6.0
+      '@supabase/cli-linux-arm64-musl': 3.6.0
+      '@supabase/cli-linux-x64': 3.6.0
+      '@supabase/cli-linux-x64-musl': 3.6.0
+      '@supabase/cli-windows-arm64': 3.6.0
+      '@supabase/cli-windows-x64': 3.6.0
 
   zod@4.6.7: {}

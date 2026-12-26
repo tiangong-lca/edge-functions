@@ -27,6 +27,12 @@ export async function executeSaveCommentDraftCommand(
     targetVersion: '',
     payload: {
       hasJson: request.json !== undefined,
+      ...(request.expectedCommentState !== undefined
+        ? { expectedCommentState: request.expectedCommentState }
+        : {}),
+      ...(request.expectedRevisionChecksum !== undefined
+        ? { expectedRevisionChecksum: request.expectedRevisionChecksum }
+        : {}),
     },
   });
 

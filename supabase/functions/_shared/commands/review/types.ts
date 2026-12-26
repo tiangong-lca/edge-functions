@@ -29,6 +29,8 @@ export type RevokeReviewerRequest = {
 export type SaveCommentDraftRequest = {
   reviewId: string;
   json: unknown;
+  expectedCommentState?: 0;
+  expectedRevisionChecksum?: string;
 };
 
 export type SubmitCommentRequest = {

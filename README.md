@@ -23,9 +23,9 @@ checkPaths:
   - supabase/config.toml
   - supabase/.env.example
   - test.example.http
-lastReviewedAt: 2026-12-15
-lastReviewedCommit: cf077f3c960b2ce35e8ac4e0c429941952a4cfb7
-lastReviewedNote: 'Edge #666 reviewed the separate Dev Flow route, exact manifest membership, atomic acknowledgement and deployment guard. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-26
+lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
+lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 ---
 
 # TianGong-LCA-Edge-Functions
@@ -73,7 +73,7 @@ These files are the low-token entry path for repo ownership, branch and deploy r
 - Deno 2.1.4; `deno --version` must report bundled TypeScript 5.6.2. `.tool-versions` is the shared local/CI version source.
 - Node.js 24.19.0 and pnpm 11.24.0 for auxiliary Supabase CLI, formatting, and validation wrappers
 - Docker Engine (required if you run local Supabase stack)
-- Supabase CLI 3.5.0, installed through this repository's `supabase` dev dependency; it selects the default Edge Runtime image release 1.80.0, whose tagged source declares Deno 2.1.4. The binary reports its separate crate version 0.1.0; hosted qualification binds both identities to source and the actual image digest. Worker `Deno.version` is a separate diagnostic getter with the wrapped runtime/Deno label and literal TypeScript 5.1.6/V8 11.6.189.12; these labels do not change the standalone compiler requirement
+- Supabase CLI 3.6.0, installed through this repository's `supabase` dev dependency; it selects the default Edge Runtime image release 1.81.0, whose tagged source declares Deno 2.1.4. The binary reports its separate crate version 0.1.0; hosted qualification binds both identities to source and the actual image digest. Worker `Deno.version` is a separate diagnostic getter with the wrapped runtime/Deno label and literal TypeScript 5.1.6/V8 11.6.189.12; these labels do not change the standalone compiler requirement
 
 Initialize/refresh Node dependencies:
 

@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-16
-lastReviewedCommit: 60cb4d5e318aec64c3d323598944a1aab9e8f670
-lastReviewedNote: 'Edge #671 verified the optional short-lived managed Dev binding, required certificate and host verification, refusal paths and operator cleanup. Edge #669 reviewed Dev-only driver parameter isolation, verified TLS and explicit startup settings. Edge #666 reviewed the separate Dev Flow route, exact manifest membership, atomic acknowledgement and deployment guard. Edge #662 reviewed explicit actor-bound historical artifact reads with private storage integrity and no compute fallback. Edge #658 checked unit queries with fallback disabled and retained explicit single-solve compatibility. No change to deployment or permissions. Edge #656 reviewed fixed 409 responses for stale correction bindings on direct authenticated lookups. Existing role, deployment and ownership rules are unchanged. Edge #654 reviewed message binding and atomic embedding acknowledgments for both workers. Authentication, scheduling, deployment and model configuration are unchanged. Edge #648 reviewed exact timestamp parameters in the Dev-only conditional write and the precision regression controls. Scope, permissions and deployment boundaries remain unchanged. Edge #646 reviewed a temporary Dev-only manifest-bound process embedding recovery route, dedicated service/model credentials, serialized transactions and queue-free writeback. Production admission remains disabled.'
+lastReviewedAt: 2026-12-26
+lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
+lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -59,6 +59,10 @@ Run `deno test --config supabase/functions/deno.json --allow-env --allow-read te
 
 ## Default Baseline
 
+### Review comment draft optimistic guards (#680)
+
+Run `deno test --config supabase/functions/deno.json --allow-env --allow-read test/app_review_comment_test.ts test/review_command_rpc_contract_test.ts`, followed by `pnpm lint` and `pnpm check`. Prove backwards compatibility for Web `{ reviewId, json }` requests (omitting `p_expected_revision_checksum`), strict validation of optional `expectedCommentState: 0` and 64-hex `expectedRevisionChecksum` (trimmed and lowercased), conditional audit recording, and verbatim propagation of `409 REVIEW_COMMENT_ALREADY_SUBMITTED`, `409 REVIEW_REVISION_MISMATCH`, `400 INVALID_REVISION_CHECKSUM`, and `403/42501`.
+
 For W04 run `deno test --config supabase/functions/deno.json --allow-read --allow-env test/study_runtime_test.ts`, followed by the canonical baseline. Preserve actual handler/SDK actor-api headers, strict v2 schema, fixed redacted errors, byte/time/cancellation bounds, source exact-version recovery, profile gates, server-only freeze consumption and artifact integrity plus authorization recheck. Real SQL concurrent CAS/idempotency/team revocation, lease-fenced Worker completion and exporter qualification remain independent integration gates; mocked RPCs do not establish them.
 
 The opt-in `scripts/qualify-study-core.ts` harness adds actual local GoTrue → handler → SDK → PostgREST core proof on the explicitly owned study894 stack. Follow the [runtime contract](lca-study-runtime-contract.md) for mode-0600 configuration, namespace seeding, stability coordination and retained-fixture/reset ownership. Run a targeted `deno check --config supabase/functions/deno.json scripts/qualify-study-core.ts`; it is imported by the default safety-guard regression but never provisions users or starts a server during `pnpm check`. Its core result is separate from W06 producer, hosted and report qualification.
@@ -74,7 +78,7 @@ pnpm lint
 pnpm check
 ```
 
-`pnpm check` first requires exact Deno `2.1.4` / bundled TypeScript `5.6.2`, Supabase CLI `3.5.0`, Node `24.19.0`, and pnpm `11.24.0`. It then checks every enabled `supabase/functions/*/index.ts` and `test/*.ts` root in ordered batches of at most 200 roots, runs the Node contract tests, and executes the default Deno behavior tests while the credentialed live Upstash test and disposable Flow driver fixture remain opt-in. The command reports actual inventory and test counts. Deno is the authoritative compiler; no npm TypeScript package participates.
+`pnpm check` first requires exact Deno `2.1.4` / bundled TypeScript `5.6.2`, Supabase CLI `3.6.0`, Node `24.19.0`, and pnpm `11.24.0`. It then checks every enabled `supabase/functions/*/index.ts` and `test/*.ts` root in ordered batches of at most 200 roots, runs the Node contract tests, and executes the default Deno behavior tests while the credentialed live Upstash test and disposable Flow driver fixture remain opt-in. The command reports actual inventory and test counts. Deno is the authoritative compiler; no npm TypeScript package participates.
 
 Review note, 2026-08-31: Edge #357 upgrades every direct runtime/import dependency to the latest stable version verified for exact Deno 2.1.4, including OpenAI 7.8 and Supabase JSR 2.112.4. Validation requires empty `pnpm outdated` and exact-Deno `deno outdated --latest`, one import-map/direct-import contract, targeted OpenAI/Redis/Supabase/Auth checks, Redis 0.41.2's dual-provider signature adaptation, the canonical full gate, and no Portal credential/config mutation. Official OpenAI documentation continues to define `client.responses.create` as the primary JavaScript API; Chat fallback remains covered.
 
@@ -314,7 +318,7 @@ All-unit query reader changes must prove opaque task/calculation/method IDs and 
 
 ## Current CLI 3 qualification
 
-The current candidate uses CLI 3.5.0, Edge Runtime 1.80.0 and Postgres 17.12.0.006. The versioned Dockerfile and runtime sources bind Deno 2.1.4 and standalone TypeScript 5.6.2. CLI 3.6.0 had not completed the seven-day cooldown at the 2026-12-12 review. The existing CLI 2.121.0 control remains the independent baseline. The CLI 3.1.0 source and branch-response fixtures are retained byte-for-byte alongside the earlier controls. The CLI 3.5.0 branch-output fixture uses synthetic values and the reviewed raw-output handler. It is not a live Preview query. The hosted matrix must still verify the real binary, image, worker version, transport and exact resource cleanup before promotion.
+The current candidate uses CLI 3.6.0, Edge Runtime 1.81.0 and Postgres 17.12.0.006 (Edge #677, superseding Dependabot PR #674). The versioned Dockerfile and runtime sources bind Deno 2.1.4 and standalone TypeScript 5.6.2. The existing CLI 2.121.0 control remains the independent baseline. The CLI 3.1.0 and CLI 3.5.0 source and branch-response fixtures are retained byte-for-byte alongside the earlier controls. The CLI 3.6.0 branch-output fixture uses synthetic values and the reviewed raw-output handler. It is not a live Preview query. The hosted matrix must still verify the real binary, image, worker version, transport and exact resource cleanup before promotion.
 
 ## Historical CLI 3 major qualification (Edge #590)
 

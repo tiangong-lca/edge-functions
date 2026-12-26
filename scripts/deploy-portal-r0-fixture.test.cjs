@@ -189,8 +189,8 @@ test('guard surface never accepts a function name argument', () => {
 });
 
 test('the source-bound synthetic CLI3 raw JSON branch result preserves rows and rejects its target-bearing envelope', () => {
-  const fixture = require('../test/fixtures/supabase-cli-v3.5.0-branches-output.json');
-  assert.equal(fixture.cliVersion, '3.5.0');
+  const fixture = require('../test/fixtures/supabase-cli-v3.6.0-branches-output.json');
+  assert.equal(fixture.cliVersion, '3.6.0');
   assert.equal(fixture.syntheticOnly, true);
   const run = (output) =>
     listSupabasePreviewBranches({
