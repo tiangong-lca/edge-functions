@@ -170,7 +170,9 @@ const createArtifactDownloadSchema = z
 
 const calculationExportFields = {
   packageId: uuidSchema,
-  format: z.enum(['parquet', 'csv', 'lcia_xlsx', 'lcia_csv', 'audit']).default('parquet'),
+  format: z
+    .enum(['parquet', 'csv', 'lcia_xlsx', 'lcia_csv', 'audit', 'matrix_report_xlsx'])
+    .default('parquet'),
   offset: z.number().int().min(0).max(9999).default(0),
 };
 const requestCalculationExportSchema = z

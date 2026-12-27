@@ -667,7 +667,14 @@ async function calculationExport(
   const hash = stringValue(sourceBundle?.bundleContentHash);
   const calculationId = stringValue(sourceBundle?.calculationId);
   const suffix = `calculation-bundles/${calculationId}/${hash}/calculation-bundle.json`;
-  if (!sourcePath || !hash?.match(/^[0-9a-f]{64}$/) || !sourcePath.objectPath.endsWith(suffix)) {
+  if (
+    !sourcePath ||
+    !hash?.match(/^[0-9a-f]{64}$/) ||
+    sourceBundle?.bundleContentHash !== hash ||
+    typeof sourceBundle.manifestSha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(sourceBundle.manifestSha256) ||
+    !sourcePath.objectPath.endsWith(suffix)
+  ) {
     return failure(
       'calculation_export_source_invalid',
       409,
@@ -687,7 +694,7 @@ async function calculationExport(
     data.packageId !== request.packageId ||
     data.format !== request.format ||
     data.bundleContentHash !== hash ||
-    data.sourceManifestSha256 !== sourceBundle?.manifestSha256
+    data.sourceManifestSha256 !== sourceBundle.manifestSha256
   ) {
     return failure(
       'calculation_export_binding_invalid',
@@ -743,6 +750,7 @@ async function calculationExport(
   if (
     !result ||
     !files ||
+    (request.format === 'matrix_report_xlsx' && files.length !== 1) ||
     files.length > 10000 ||
     !manifest ||
     !jobId?.match(/^[0-9a-f-]{36}$/) ||
@@ -751,7 +759,7 @@ async function calculationExport(
     result.packageId !== request.packageId ||
     result.format !== request.format ||
     result.bundleContentHash !== hash ||
-    result.sourceManifestSha256 !== sourceBundle?.manifestSha256
+    result.sourceManifestSha256 !== sourceBundle.manifestSha256
   ) {
     return failure(
       'calculation_export_result_invalid',
@@ -762,13 +770,17 @@ async function calculationExport(
   const prefix =
     sourcePath.objectPath.slice(0, -suffix.length) + `calculation-exports/${hash}/${jobId}/`;
   const seen = new Set<string>();
-  const validated: Array<Record<string, unknown>> = [];
+  const validated: Array<{ file: Record<string, unknown>; name: string; objectPath: string }> = [];
   for (const value of [...files, manifest]) {
     const file = recordValue(value);
     const name = stringValue(file?.fileName);
     const bytes = finiteInteger(file?.byteSize);
     const count = finiteInteger(file?.recordCount);
-    const storage = parseStoragePathFromArtifactUrl(stringValue(file?.artifactUrl) ?? '');
+    const artifactUrl = file?.artifactUrl;
+    const storage =
+      typeof artifactUrl === 'string' && artifactUrl === artifactUrl.trim()
+        ? parseStoragePathFromArtifactUrl(artifactUrl)
+        : null;
     const isManifest = value === manifest;
     const expected = isManifest
       ? /^export-manifest\.json$/
@@ -778,6 +790,7 @@ async function calculationExport(
           lcia_xlsx: /^lcia-results\.xlsx$/,
           lcia_csv: /^lcia-results\.csv\.zip$/,
           audit: /^(calculation-bundle\.json|evidence-\d{6}\.ndjson\.gz)$/,
+          matrix_report_xlsx: /^matrix-report\.xlsx$/,
         }[request.format];
     const sourceRelativePath = isManifest
       ? null
@@ -796,12 +809,13 @@ async function calculationExport(
           lcia_xlsx: 'lcia_results_xlsx',
           lcia_csv: 'lcia_results_csv_zip',
           audit: 'calculation_evidence_bundle',
+          matrix_report_xlsx: 'matrix_report_xlsx',
         }[request.format];
     const expectedGroup = isManifest
       ? 'advanced_data'
       : ['lcia_csv', 'lcia_xlsx'].includes(request.format)
         ? 'results'
-        : request.format === 'audit'
+        : ['audit', 'matrix_report_xlsx'].includes(request.format)
           ? 'audit_evidence'
           : 'advanced_data';
     const expectedMedia =
@@ -813,6 +827,7 @@ async function calculationExport(
             lcia_xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             lcia_csv: 'application/zip',
             audit: 'application/gzip',
+            matrix_report_xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           }[request.format];
     const maxBytes = isManifest
       ? 5 * 1024 * 1024
@@ -822,17 +837,22 @@ async function calculationExport(
     if (
       !file ||
       !name ||
+      file.fileName !== name ||
       !expected.test(name) ||
       seen.has(name) ||
       file.schemaVersion !== 'tiangong.calculation-download.v1' ||
       file.role !== expectedRole ||
       file.group !== expectedGroup ||
       file.mediaType !== expectedMedia ||
-      !stringValue(file.sha256)?.match(/^[0-9a-f]{64}$/) ||
+      typeof file.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(file.sha256) ||
       bytes === null ||
       bytes <= 0 ||
       bytes > maxBytes ||
       count === null ||
+      (!isManifest &&
+        request.format === 'matrix_report_xlsx' &&
+        (count < 1 || file.sourcePath !== undefined)) ||
       (!isManifest && request.format === 'csv' && count > 250000) ||
       !storage ||
       storage.bucket !== sourcePath.bucket ||
@@ -845,22 +865,17 @@ async function calculationExport(
       );
     }
     seen.add(name);
-    validated.push(file);
+    validated.push({ file, name, objectPath: storage.objectPath });
   }
   // Sign a bounded page; large exports never require thousands of Storage calls in one request.
   const page = validated.slice(request.offset, Math.min(files.length, request.offset + 20));
   const signedFiles: Array<Record<string, unknown>> = [];
-  for (const file of [...page, manifest]) {
-    const name = String(file.fileName);
+  for (const entry of [...page, validated[files.length]]) {
     const signed = await serviceSupabase.storage
       .from(sourcePath.bucket)
-      .createSignedUrl(
-        parseStoragePathFromArtifactUrl(String(file.artifactUrl))!.objectPath,
-        LCA_RELEASE_SIGNED_URL_EXPIRES_IN_SECONDS,
-        {
-          download: name,
-        },
-      );
+      .createSignedUrl(entry.objectPath, LCA_RELEASE_SIGNED_URL_EXPIRES_IN_SECONDS, {
+        download: entry.name,
+      });
     if (signed.error || !signed.data?.signedUrl)
       return failure(
         'calculation_export_sign_failed',
@@ -868,7 +883,7 @@ async function calculationExport(
         'Failed to create an export download URL',
       );
     signedFiles.push({
-      ...withoutStorageLocator(file),
+      ...withoutStorageLocator(entry.file),
       signedDownloadUrl: signed.data.signedUrl,
       signedDownloadExpiresInSeconds: LCA_RELEASE_SIGNED_URL_EXPIRES_IN_SECONDS,
     });
