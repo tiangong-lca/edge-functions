@@ -38,7 +38,7 @@ checkPaths:
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
 lastReviewedAt: 2026-12-27
-lastReviewedCommit: 60d2ff45a9f419b5f327ae1ccc9352c4b728cb52
+lastReviewedCommit: 22dd8c1cab9353474066030a6381481066330dfb
 lastReviewedNote: 'Edge #683 reviewed v2 snapshot evidence, actor isolation, static LCIA source integrity and historical reads. Routing and ownership are unchanged.'
 related:
   - ../../AGENTS.md
