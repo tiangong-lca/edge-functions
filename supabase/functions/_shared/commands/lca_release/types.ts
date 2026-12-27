@@ -102,7 +102,8 @@ export type LcaReleaseCreateArtifactDownloadRequest = {
   artifactId: string;
 };
 
-export type CalculationExportFormat = 'parquet' | 'csv' | 'lcia_xlsx' | 'lcia_csv' | 'audit';
+export type CalculationExportFormat =
+  'parquet' | 'csv' | 'lcia_xlsx' | 'lcia_csv' | 'audit' | 'matrix_report_xlsx';
 export type LcaCalculationExportRequest = {
   action: 'request_calculation_export' | 'get_calculation_export';
   packageId: string;

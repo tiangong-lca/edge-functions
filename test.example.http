@@ -575,6 +575,13 @@ Content-Type: application/json
 
 {"action":"get_calculation_export","packageId":"00000000-0000-4000-8000-000000000001","format":"csv","offset":0}
 
+### Request 8-sheet matrix calculation transparency workbook (XLSX)
+POST {{baseUrl}}/functions/v1/app_lca_release_commands
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"action":"request_calculation_export","packageId":"00000000-0000-4000-8000-000000000001","format":"matrix_report_xlsx"}
+
 
 ### @name LCA_Release_HDF5_LCI：Local (authenticated exact-version result)
 curl -i --request POST '{{$dotenv LOCAL_ENDPOINT}}/lca_release_results' \

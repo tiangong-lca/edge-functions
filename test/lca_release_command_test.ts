@@ -764,17 +764,13 @@ Deno.test('calculation exports default to Parquet and reject unbounded caller op
 function exportFixture(status = 'completed', count = 25) {
   const actor = new FakeSupabase();
   const service = new FakeSupabase();
-  actor.rpcResults.set(
-    'get_lcia_result_calculation_bundle',
-    rpcSuccess({
-      calculationBundle: {
-        calculationId: RELEASE_RUN_ID,
-        bundleContentHash: PLAN_HASH,
-        manifestSha256: MANIFEST_HASH,
-        manifestUrl: `s3://lca_results/calculation-bundles/${RELEASE_RUN_ID}/${PLAN_HASH}/calculation-bundle.json`,
-      },
-    }),
-  );
+  const calculationBundle = {
+    calculationId: RELEASE_RUN_ID,
+    bundleContentHash: PLAN_HASH,
+    manifestSha256: MANIFEST_HASH,
+    manifestUrl: `s3://lca_results/calculation-bundles/${RELEASE_RUN_ID}/${PLAN_HASH}/calculation-bundle.json`,
+  };
+  actor.rpcResults.set('get_lcia_result_calculation_bundle', rpcSuccess({ calculationBundle }));
   const file = (name: string, rows: number) => ({
     schemaVersion: 'tiangong.calculation-download.v1',
     role: name.endsWith('.json') ? 'export_manifest' : 'lci_inventory_csv',
@@ -813,10 +809,159 @@ function exportFixture(status = 'completed', count = 25) {
   return {
     actor,
     service,
+    calculationBundle,
     data,
     repository: createLcaReleaseCommandRepository(actor as never, service as never),
   };
 }
+
+const matrixReportPrefix = `calculation-exports/${PLAN_HASH}/${ARTIFACT_ID}/`;
+const matrixReportUrl = `s3://lca_results/${matrixReportPrefix}matrix-report.xlsx`;
+
+function matrixReportFixture(overrides: Record<string, unknown> = {}) {
+  const fixture = exportFixture('completed', 1);
+  const result = fixture.data.result!;
+  fixture.data.format = result.format = 'matrix_report_xlsx';
+  Object.assign(result.files[0], {
+    fileName: 'matrix-report.xlsx',
+    role: 'matrix_report_xlsx',
+    group: 'audit_evidence',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    byteSize: 512 * 1024 * 1024,
+    artifactUrl: matrixReportUrl,
+    ...overrides,
+  });
+  fixture.service.rpcResults.set('svc_lca_calculation_export', rpcSuccess(fixture.data));
+  return fixture;
+}
+
+Deno.test('matrix report requests and reads sign the completed workbook and manifest', async () => {
+  for (const action of ['request_calculation_export', 'get_calculation_export']) {
+    const fixture = matrixReportFixture();
+    const request = lcaReleaseCommandRequestSchema.parse({
+      action,
+      packageId: PACKAGE_ID,
+      format: 'matrix_report_xlsx',
+    });
+    const response = await executeLcaReleaseCommand(
+      request,
+      actorFor(fixture.actor),
+      fixture.repository,
+    );
+    assertEquals(response.ok, true);
+    if (!response.ok) return;
+    assertEquals(fixture.service.rpcCalls[0].args.p_format, 'matrix_report_xlsx');
+    assertEquals(
+      fixture.service.rpcCalls[0].args.p_enqueue,
+      action === 'request_calculation_export',
+    );
+    const names = ['matrix-report.xlsx', 'export-manifest.json'];
+    assertEquals(
+      fixture.service.signedDownloadCalls,
+      names.map((download) => ({
+        bucket: 'lca_results',
+        objectKey: matrixReportPrefix + download,
+        expiresIn: 900,
+        download,
+      })),
+    );
+    const { data } = response.body as {
+      data: { result: { files: Record<string, unknown>[]; manifest: Record<string, unknown> } };
+    };
+    const downloads = [...data.result.files, data.result.manifest];
+    assertEquals(
+      downloads.map((file) => file.signedDownloadUrl),
+      names.map((name) => `https://download.example/lca_results/${matrixReportPrefix}${name}`),
+    );
+    assertEquals(
+      downloads.some((file) => 'artifactUrl' in file),
+      false,
+    );
+  }
+});
+
+async function assertMatrixReportRejected(
+  fixture: ReturnType<typeof matrixReportFixture>,
+  code: string,
+  message?: string,
+) {
+  const response = await fixture.repository.calculationExport(USER_ID, {
+    action: 'get_calculation_export',
+    packageId: PACKAGE_ID,
+    format: 'matrix_report_xlsx',
+    offset: 0,
+  });
+  assertEquals(response.ok, false, message);
+  assertEquals(fixture.service.signedDownloadCalls, [], message);
+  if (!response.ok) assertEquals(response.code, code, message);
+}
+
+Deno.test('matrix report requires exactly one workbook before signing', async () => {
+  for (const count of [0, 2]) {
+    const fixture = matrixReportFixture();
+    const result = fixture.data.result!;
+    result.files = Array.from({ length: count }, () => ({ ...result.files[0] }));
+    await assertMatrixReportRejected(
+      fixture,
+      'calculation_export_result_invalid',
+      `${count} files`,
+    );
+  }
+});
+
+Deno.test(
+  'matrix report rejects missing or noncanonical source hashes before signing',
+  async () => {
+    const missing = matrixReportFixture();
+    Reflect.deleteProperty(missing.calculationBundle, 'manifestSha256');
+    Reflect.deleteProperty(missing.data, 'sourceManifestSha256');
+    Reflect.deleteProperty(missing.data.result!, 'sourceManifestSha256');
+    await assertMatrixReportRejected(missing, 'calculation_export_source_invalid');
+
+    const padded = matrixReportFixture();
+    padded.calculationBundle.bundleContentHash = ` ${PLAN_HASH}`;
+    await assertMatrixReportRejected(padded, 'calculation_export_source_invalid');
+
+    for (const hash of [`${MANIFEST_HASH} `, MANIFEST_HASH.toUpperCase()]) {
+      const fixture = matrixReportFixture();
+      fixture.calculationBundle.manifestSha256 = hash;
+      fixture.data.sourceManifestSha256 = hash;
+      fixture.data.result!.sourceManifestSha256 = hash;
+      await assertMatrixReportRejected(fixture, 'calculation_export_source_invalid', hash);
+    }
+  },
+);
+
+Deno.test('matrix report rejects invalid metadata and source reuse before signing', async () => {
+  for (const overrides of [
+    {
+      fileName: 'lcia-results.xlsx',
+      artifactUrl: `s3://lca_results/${matrixReportPrefix}lcia-results.xlsx`,
+    },
+    { fileName: 'matrix-report.xlsx ' },
+    { role: 'lcia_results_xlsx' },
+    { group: 'results' },
+    { mediaType: 'application/zip' },
+    { byteSize: 512 * 1024 * 1024 + 1 },
+    { recordCount: 0 },
+    { sha256: ` ${PLAN_HASH} ` },
+    { artifactUrl: ` ${matrixReportUrl}` },
+    { artifactUrl: `${matrixReportUrl} ` },
+    { artifactUrl: `\u00a0${matrixReportUrl}` },
+    { artifactUrl: `${matrixReportUrl}\u00a0` },
+    { sourcePath: 'matrix-report.xlsx' },
+    { sourcePath: null },
+    {
+      artifactUrl: `s3://lca_results/calculation-bundles/${RELEASE_RUN_ID}/${PLAN_HASH}/matrix-report.xlsx`,
+    },
+  ]) {
+    await assertMatrixReportRejected(
+      matrixReportFixture(overrides),
+      'calculation_export_file_invalid',
+      JSON.stringify(overrides),
+    );
+  }
+});
 
 Deno.test('export read signs only a bounded page and manifest, and never enqueues', async () => {
   const fixture = exportFixture();

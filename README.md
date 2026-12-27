@@ -665,7 +665,7 @@ Set `LCA_RELEASE_STORAGE_BUCKET` only when release artifacts should not use the 
 
 The signed Hybrid V3 and LCIA V2 envelopes carry `allowedBrandCodes` from the Portal server. Deploy compatible Database readers first. These routes use only scoped public RPCs and retain current HMAC/publishable-key configuration. Data brand selection is configured in Portal, independently of visual branding. LCIA cache hits recheck current database qualification. No production activation or business-data backfill is part of the code migration.
 
-Calculation exports are explicit actions on `app_lca_release_commands`: `{ "action": "request_calculation_export", "packageId": "<uuid>" }` defaults to Parquet. Poll with `get_calculation_export`, the same package/format, and optional zero-based `offset` (20 files per page). Polling never enqueues or restarts work. Formats are `parquet`, `csv`, `lcia_xlsx`, `lcia_csv`, `audit`; failed tasks require explicit Worker retry. This requires the paired Database export facade and Worker handler before deployment.
+Calculation exports are explicit actions on `app_lca_release_commands`: `{ "action": "request_calculation_export", "packageId": "<uuid>" }` defaults to Parquet. Poll with `get_calculation_export`, the same package/format, and optional zero-based `offset` (20 files per page). Polling never enqueues or restarts work. Formats are `parquet`, `csv`, `lcia_xlsx`, `lcia_csv`, `audit`, `matrix_report_xlsx`; failed tasks require explicit Worker retry. This requires the paired Database export facade and Worker handler before deployment.
 
 ## Published HDF5 result queries
 
