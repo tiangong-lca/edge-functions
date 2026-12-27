@@ -2,6 +2,7 @@ import { assert, assertEquals, assertMatch } from 'jsr:@std/assert';
 
 import { ensureLcaSnapshotBuildQueued } from '../supabase/functions/_shared/lca_snapshot_build_queue.ts';
 import {
+  buildLcaMethodFactorSourceContract,
   buildSnapshotBuildPayloadFields,
   buildSnapshotProcessFilter,
   LCA_STATIC_CACHE_BUNDLE_MANIFEST_PATH,
@@ -11,6 +12,19 @@ import {
 
 type MockState = {
   rpcCalls: Array<{ fn: string; args: Record<string, unknown> }>;
+};
+
+const basePayload = {
+  type: 'build_snapshot',
+  scope: 'full_library',
+  all_states: false,
+  process_states: '100',
+  include_user_id: 'user-1',
+  reference_normalization_mode: 'lenient',
+  allocation_fraction_mode: 'lenient',
+  self_loop_cutoff: 0.999999,
+  singular_eps: 1e-12,
+  no_lcia: false,
 };
 
 function createSupabaseMock(state: MockState) {
@@ -32,7 +46,7 @@ function createSupabaseMock(state: MockState) {
 }
 
 Deno.test(
-  'snapshot queue sends exact scope, actor, LCIA source, and coverage proof to worker',
+  'snapshot queue binds the same actor scope and static LCIA source in the response and payload',
   async () => {
     const state: MockState = { rpcCalls: [] };
     const result = await ensureLcaSnapshotBuildQueued(createSupabaseMock(state) as never, {
@@ -43,24 +57,17 @@ Deno.test(
 
     assert(result.ok);
     assertEquals(result.worker_job_id, 'worker-job-1');
-    assertEquals(result.calculation_contract.data_scope, 'public_plus_owner_draft');
-    assertEquals(result.calculation_contract.process_filter.process_states, [100]);
-    assertEquals(result.calculation_contract.process_filter.include_user_state_codes, [0]);
-    assertEquals(
-      result.calculation_contract.process_filter.include_user_unassigned_only,
-      undefined,
-    );
-    assertEquals(
-      result.calculation_contract.process_filter.include_user_review_free_only,
-      undefined,
-    );
-    assertEquals(result.calculation_contract.process_filter.selection_mode, 'filtered_library');
-    assertEquals(result.calculation_contract.process_filter.request_roots, []);
-    assertMatch(result.calculation_contract.scope_manifest_sha256 ?? '', /^[0-9a-f]{64}$/);
-    assertEquals(
-      result.calculation_contract.lcia_factor_coverage_contract?.missing_factor_semantics,
-      'incomplete_coverage_not_zero',
-    );
+    const filter = await buildSnapshotProcessFilter('public_plus_owner_draft', 'user-1');
+    const source = buildLcaMethodFactorSourceContract();
+    assert(filter.scope_manifest && filter.scope_manifest_sha256);
+    assertMatch(filter.scope_manifest_sha256, /^[0-9a-f]{64}$/);
+    assertEquals(result.calculation_contract, {
+      data_scope: 'public_plus_owner_draft',
+      process_filter: filter,
+      scope_manifest: filter.scope_manifest,
+      scope_manifest_sha256: filter.scope_manifest_sha256,
+      lcia_method_factor_source: source,
+    });
 
     assertEquals(state.rpcCalls.length, 1);
     const rpcArgs = state.rpcCalls[0].args;
@@ -70,37 +77,36 @@ Deno.test(
     assertEquals(rpcArgs.p_payload_schema_version, 'lca.build_snapshot.request.v2');
     assertEquals(rpcArgs.p_requested_by, 'user-1');
 
-    const payload = rpcArgs.p_payload as Record<string, unknown>;
-    assertEquals(payload.data_scope, 'public_plus_owner_draft');
-    assertEquals(payload.process_states, '100');
-    assertEquals(payload.include_user_id, 'user-1');
-    assertEquals(payload.include_user_state_codes, '0');
-    assertEquals('include_user_unassigned_only' in payload, false);
-    assertEquals('include_user_review_free_only' in payload, false);
-    assertEquals('request_roots' in payload, false);
-    assertEquals(payload.scope_manifest, result.calculation_contract.scope_manifest);
-    assertEquals(payload.scope_manifest_sha256, result.calculation_contract.scope_manifest_sha256);
-    assertEquals(
-      (payload.lcia_method_factor_source as { snapshot_binding: { required: boolean } })
-        .snapshot_binding.required,
-      true,
-    );
-    assertEquals(
-      (payload.lcia_method_factor_source as { bundle_manifest_path: string }).bundle_manifest_path,
-      LCA_STATIC_CACHE_BUNDLE_MANIFEST_PATH,
-    );
-    assertEquals(
-      (payload.lcia_method_factor_source as { bundle_manifest_sha256: string })
-        .bundle_manifest_sha256,
-      LCA_STATIC_CACHE_BUNDLE_MANIFEST_SHA256,
-    );
-    assertEquals(
-      (payload.lcia_factor_coverage_contract as { missing_factor_semantics: string })
-        .missing_factor_semantics,
-      'incomplete_coverage_not_zero',
-    );
+    assertEquals(rpcArgs.p_payload, {
+      ...basePayload,
+      include_user_state_codes: '0',
+      data_scope: 'public_plus_owner_draft',
+      scope_manifest: filter.scope_manifest,
+      scope_manifest_sha256: filter.scope_manifest_sha256,
+      lcia_method_factor_source: source,
+    });
   },
 );
+
+Deno.test('shared snapshot builds keep the v1 payload and omit versioned evidence', async () => {
+  const state: MockState = { rpcCalls: [] };
+  const result = await ensureLcaSnapshotBuildQueued(createSupabaseMock(state) as never, {
+    scope: 'full_library',
+    dataScope: 'current_user',
+    userId: 'user-1',
+  });
+  assert(result.ok);
+  assertEquals(result.calculation_contract, {
+    data_scope: 'current_user',
+    process_filter: await buildSnapshotProcessFilter('current_user', 'user-1'),
+    scope_manifest: null,
+    scope_manifest_sha256: null,
+    lcia_method_factor_source: null,
+  });
+  const args = state.rpcCalls[0].args;
+  assertEquals(args.p_payload_schema_version, 'lca.build_snapshot.request.v1');
+  assertEquals(args.p_payload, basePayload);
+});
 
 Deno.test(
   'snapshot queue binds the numerical policy marker into request identity only',

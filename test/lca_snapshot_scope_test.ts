@@ -7,8 +7,6 @@ import {
   LCA_STATIC_CACHE_BUNDLE_MANIFEST_PATH,
   LCA_STATIC_CACHE_BUNDLE_MANIFEST_SHA256,
   LCA_STATIC_CACHE_METHOD_COUNT,
-  LCIA_FACTOR_COVERAGE_CONTRACT_SCHEMA_VERSION,
-  LCIA_UNCHARACTERIZED_ARTIFACT_FORMAT,
   NUMERICAL_SNAPSHOT_POLICY_VERSION,
   PUBLIC_NUMERICAL_PROCESS_STATES,
   PUBLIC_PLUS_OWNER_DRAFT_PREDICATE_VERSION,
@@ -16,6 +14,7 @@ import {
   REQUEST_ROOTS_CLOSURE_SELECTION_MODE,
   buildSnapshotNumericalPolicyFields,
   buildLcaCalculationEvidenceBinding,
+  buildLcaMethodFactorSourceContract,
   buildPublicPlusOwnerDraftScopeBinding,
   buildSnapshotBuildPayloadFields,
   buildSnapshotContainsFilter,
@@ -27,7 +26,6 @@ import {
   parseLcaDataScope,
   parseSnapshotProcessFilter,
   parseStoredNumericalPolicyMarker,
-  rejectFatalLciaCoverageGaps,
   rejectNonCurrentSnapshotEvidence,
   rejectNonNumericalSnapshotProcessFilter,
   evaluateSnapshotEvidenceForNewCalculation,
@@ -488,17 +486,16 @@ Deno.test('query/build helpers carry exact worker and LCIA proof contracts', asy
   });
 
   const payload = buildSnapshotBuildPayloadFields(filter);
-  // The marker is Edge lookup/hash identity only; Worker does not accept it as a payload field.
-  assertEquals('numerical_policy_version' in payload, false);
-  assertEquals(payload.all_states, false);
-  assertEquals(payload.process_states, '100');
-  assertEquals(payload.include_user_id, 'user-1');
-  assertEquals(payload.include_user_state_codes, '0');
-  assertEquals('include_user_unassigned_only' in payload, false);
-  assertEquals('include_user_review_free_only' in payload, false);
-  assertEquals(payload.data_scope, 'public_plus_owner_draft');
-  assertEquals(payload.scope_manifest, filter.scope_manifest);
-  assertEquals(payload.scope_manifest_sha256, filter.scope_manifest_sha256);
+  assertEquals(payload, {
+    all_states: false,
+    process_states: '100',
+    include_user_id: 'user-1',
+    include_user_state_codes: '0',
+    data_scope: 'public_plus_owner_draft',
+    scope_manifest: filter.scope_manifest,
+    scope_manifest_sha256: filter.scope_manifest_sha256,
+    lcia_method_factor_source: buildLcaMethodFactorSourceContract(),
+  });
   assertEquals(
     (payload.lcia_method_factor_source as { schema_version: string }).schema_version,
     LCA_METHOD_FACTOR_SOURCE_CONTRACT_SCHEMA_VERSION,
@@ -520,15 +517,6 @@ Deno.test('query/build helpers carry exact worker and LCIA proof contracts', asy
     (payload.lcia_method_factor_source as { bundle_manifest: { methods: unknown[] } })
       .bundle_manifest.methods.length,
     LCA_STATIC_CACHE_METHOD_COUNT,
-  );
-  assertEquals(
-    (payload.lcia_factor_coverage_contract as { schema_version: string }).schema_version,
-    LCIA_FACTOR_COVERAGE_CONTRACT_SCHEMA_VERSION,
-  );
-  assertEquals(
-    (payload.lcia_factor_coverage_contract as { missing_factor_semantics: string })
-      .missing_factor_semantics,
-    'incomplete_coverage_not_zero',
   );
 });
 
@@ -577,31 +565,24 @@ Deno.test('shouldAutoBuildSnapshot includes the exact private-incubation scope',
 });
 
 Deno.test(
-  'calculation evidence binds exact scope, reviewed static source, and 25-method matrix',
+  'v2 calculation evidence binds only the actor scope and reviewed static source',
   async () => {
     const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
     const evidence = buildCalculationEvidenceV2(scope.manifest_sha256);
-    const validation = validateLcaCalculationEvidence(evidence, scope.manifest_sha256);
-    assertEquals(validation.ok, true);
-    if (!validation.ok || !validation.evidence) {
-      throw new Error('expected valid calculation evidence');
-    }
-    assertEquals(buildLcaCalculationEvidenceBinding(validation.evidence), evidence);
-    assertEquals(validation.evidence.lcia_factor_coverage.by_method.length, 25);
-    assertEquals(validation.evidence.lcia_factor_coverage.counts, {
-      matched: 225,
-      unmatched: 25,
-      invalid: 0,
-      unsupported_direction: 0,
-    });
     assertEquals(
-      validation.evidence.lcia_factor_coverage.uncharacterized_evidence?.artifact_format,
-      LCIA_UNCHARACTERIZED_ARTIFACT_FORMAT,
+      await validateCalculationEvidenceForDataScope('public_plus_owner_draft', 'user-1', evidence),
+      {
+        ok: true,
+        evidence,
+      },
     );
-
-    const complete = buildCalculationEvidenceV2(scope.manifest_sha256, { complete: true });
-    assertEquals(validateLcaCalculationEvidence(complete, scope.manifest_sha256).ok, true);
-
+    assertEquals(
+      await validateCalculationEvidenceForDataScope('public_plus_owner_draft', 'user-2', evidence),
+      {
+        ok: false,
+        error: 'calculation_evidence_scope_mismatch',
+      },
+    );
     assertEquals(await validateCalculationEvidenceForDataScope('current_user', 'user-1', null), {
       ok: true,
       evidence: null,
@@ -609,142 +590,100 @@ Deno.test(
   },
 );
 
-Deno.test(
-  'calculation evidence fails closed on v1, source, method-matrix, or artifact drift',
-  async () => {
-    const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
-    const evidence = buildCalculationEvidenceV2(scope.manifest_sha256);
+Deno.test('historical v2 snapshot evidence drops the retired field before binding', async () => {
+  const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
+  const evidence = buildCalculationEvidenceV2(scope.manifest_sha256);
+  const historical = {
+    ...evidence,
+    lcia_factor_coverage: { counts: { invalid: 1 } },
+  };
 
-    assertEquals(validateLcaCalculationEvidence(null, scope.manifest_sha256), {
+  const validation = validateLcaCalculationEvidence(historical, scope.manifest_sha256);
+  assertEquals(validation, { ok: true, evidence });
+  assertEquals(buildLcaCalculationEvidenceBinding(historical), evidence);
+
+  assertEquals(
+    validateLcaCalculationEvidence({ ...historical, spoofed: true }, scope.manifest_sha256),
+    {
       ok: false,
       error: 'calculation_evidence_missing',
-    });
-    assertEquals(validateLcaCalculationEvidence(evidence, 'f'.repeat(64)), {
-      ok: false,
-      error: 'calculation_evidence_scope_mismatch',
-    });
-
-    const oldTopLevel = structuredClone(evidence) as Record<string, unknown>;
-    oldTopLevel.schema_version = 'lca.calculation_evidence.v1';
-    assertEquals(validateLcaCalculationEvidence(oldTopLevel, scope.manifest_sha256), {
-      ok: false,
-      error: 'calculation_evidence_missing',
-    });
-
-    const sourceDrift = structuredClone(evidence);
-    sourceDrift.lcia_method_factor_source.factor_manifest_sha256 = '0'.repeat(64) as never;
-    assertEquals(validateLcaCalculationEvidence(sourceDrift, scope.manifest_sha256), {
+    },
+  );
+  assertEquals(validateLcaCalculationEvidence(historical, 'f'.repeat(64)), {
+    ok: false,
+    error: 'calculation_evidence_scope_mismatch',
+  });
+  assertEquals(
+    validateLcaCalculationEvidence(
+      {
+        ...historical,
+        lcia_method_factor_source: {
+          ...evidence.lcia_method_factor_source,
+          bundle_manifest_sha256: '0'.repeat(64),
+        },
+      },
+      scope.manifest_sha256,
+    ),
+    {
       ok: false,
       error: 'lcia_method_factor_source_invalid',
-    });
+    },
+  );
+});
 
-    const sourceV1 = structuredClone(evidence) as unknown as {
-      lcia_method_factor_source: Record<string, unknown>;
-    };
-    sourceV1.lcia_method_factor_source = {
+Deno.test(
+  'v2 evidence rejects missing fields, v1, unexpected keys and invalid scope hashes',
+  async () => {
+    const { manifest_sha256: hash } = await buildPublicPlusOwnerDraftScopeBinding('user-1');
+    const evidence = buildCalculationEvidenceV2(hash);
+    for (const raw of [
+      null,
+      { schema_version: evidence.schema_version, scope_manifest_sha256: hash },
+      {
+        schema_version: evidence.schema_version,
+        lcia_method_factor_source: evidence.lcia_method_factor_source,
+      },
+      { ...evidence, schema_version: 'lca.calculation_evidence.v1' },
+      { ...evidence, spoofed: true },
+    ]) {
+      assertEquals(validateLcaCalculationEvidence(raw, hash), {
+        ok: false,
+        error: 'calculation_evidence_missing',
+      });
+    }
+    for (const scope_manifest_sha256 of [null, 'unknown', '0'.repeat(64)]) {
+      assertEquals(validateLcaCalculationEvidence({ ...evidence, scope_manifest_sha256 }, hash), {
+        ok: false,
+        error: 'calculation_evidence_scope_mismatch',
+      });
+    }
+  },
+);
+
+Deno.test('v2 evidence rejects any drift in the pinned LCIA source', async () => {
+  const { manifest_sha256: hash } = await buildPublicPlusOwnerDraftScopeBinding('user-1');
+  const evidence = buildCalculationEvidenceV2(hash);
+  const source = evidence.lcia_method_factor_source;
+  for (const lcia_method_factor_source of [
+    null,
+    {
       schema_version: 'lca.method_factor_source.snapshot.v1',
       source_kind: 'database',
       relation: 'public.lciamethods',
-      source_snapshot_sha256: 'a'.repeat(64),
-      method_manifest_sha256: 'b'.repeat(64),
-      factor_manifest_sha256: 'c'.repeat(64),
-    };
-    assertEquals(validateLcaCalculationEvidence(sourceV1, scope.manifest_sha256), {
+    },
+    { ...source, base_url: 'https://attacker.invalid/' },
+    ...Object.keys(source).map((key) => ({
+      ...source,
+      [key]: key.endsWith('_sha256') ? '0'.repeat(64) : 'unexpected',
+    })),
+  ]) {
+    assertEquals(validateLcaCalculationEvidence({ ...evidence, lcia_method_factor_source }, hash), {
       ok: false,
       error: 'lcia_method_factor_source_invalid',
     });
+  }
+});
 
-    const unionCoverageV1 = structuredClone(evidence) as unknown as {
-      lcia_factor_coverage: Record<string, unknown>;
-    };
-    unionCoverageV1.lcia_factor_coverage = {
-      schema_version: 'lcia.factor_coverage.v1',
-      coverage_status: 'complete',
-      missing_factor_semantics: 'incomplete_coverage_not_zero',
-      counts: { matched: 10, unmatched: 0, invalid: 0, unsupported_direction: 0 },
-      uncharacterized_evidence: null,
-    };
-    assertEquals(validateLcaCalculationEvidence(unionCoverageV1, scope.manifest_sha256), {
-      ok: false,
-      error: 'lcia_factor_coverage_invalid',
-    });
-
-    for (const mutate of [
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.coverage_status = 'complete';
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.by_method.pop();
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.by_method[1] = structuredClone(
-          candidate.lcia_factor_coverage.by_method[0],
-        );
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.by_method[0].artifact_locator_id = 'wrong-locator';
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.by_method[0].method_id = ` ${candidate.lcia_factor_coverage.by_method[0].method_id}`;
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.by_method[0].counts.matched += 1;
-        candidate.lcia_factor_coverage.counts.matched += 1;
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.counts.matched -= 1;
-      },
-      (candidate: ReturnType<typeof buildCalculationEvidenceV2>) => {
-        candidate.lcia_factor_coverage.uncharacterized_evidence!.artifact_format =
-          'lcia-uncharacterized-jsonl:v1' as never;
-      },
-    ]) {
-      const candidate = structuredClone(evidence);
-      mutate(candidate);
-      assertEquals(validateLcaCalculationEvidence(candidate, scope.manifest_sha256), {
-        ok: false,
-        error: 'lcia_factor_coverage_invalid',
-      });
-    }
-
-    const zeroMatrix = buildCalculationEvidenceV2(scope.manifest_sha256, { complete: true });
-    zeroMatrix.lcia_factor_coverage.counts = {
-      matched: 0,
-      unmatched: 0,
-      invalid: 0,
-      unsupported_direction: 0,
-    };
-    zeroMatrix.lcia_factor_coverage.by_method.forEach((method) => {
-      method.counts = { matched: 0, unmatched: 0, invalid: 0, unsupported_direction: 0 };
-    });
-    assertEquals(validateLcaCalculationEvidence(zeroMatrix, scope.manifest_sha256), {
-      ok: false,
-      error: 'lcia_factor_coverage_invalid',
-    });
-
-    const unsafeAggregate = buildCalculationEvidenceV2(scope.manifest_sha256);
-    const perCategory = Math.floor(Number.MAX_SAFE_INTEGER / (25 * 2)) + 1;
-    unsafeAggregate.lcia_factor_coverage.by_method.forEach((method) => {
-      method.counts = {
-        matched: perCategory,
-        unmatched: perCategory,
-        invalid: 0,
-        unsupported_direction: 0,
-      };
-    });
-    unsafeAggregate.lcia_factor_coverage.counts = {
-      matched: perCategory * 25,
-      unmatched: perCategory * 25,
-      invalid: 0,
-      unsupported_direction: 0,
-    };
-    unsafeAggregate.lcia_factor_coverage.uncharacterized_evidence!.record_count = perCategory * 25;
-    assertEquals(validateLcaCalculationEvidence(unsafeAggregate, scope.manifest_sha256), {
-      ok: false,
-      error: 'lcia_factor_coverage_invalid',
-    });
-  },
-);
 Deno.test('snapshot filters are rejected before lossy normalization', () => {
   const valid = {
     all_states: false,
@@ -889,23 +828,6 @@ Deno.test('snapshot filters admit only explicit well-typed numerical evidence', 
 });
 
 Deno.test(
-  'replay snapshot evidence is accepted only with matching matrix version and exact counts',
-  async () => {
-    const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
-    const evidence = buildCalculationEvidenceV2(scope.manifest_sha256);
-    const matrix = evidence.lcia_factor_coverage;
-    matrix.schema_version = 'lcia.method_factor_coverage.matrix.v2';
-    matrix.uncharacterized_evidence!.artifact_format = 'lcia-coverage-replay-snapshot:v1';
-    assertEquals(validateLcaCalculationEvidence(evidence, scope.manifest_sha256).ok, true);
-    matrix.schema_version = 'lcia.method_factor_coverage.matrix.v1';
-    assertEquals(validateLcaCalculationEvidence(evidence, scope.manifest_sha256).ok, false);
-    matrix.schema_version = 'lcia.method_factor_coverage.matrix.v2';
-    matrix.uncharacterized_evidence!.record_count -= 1;
-    assertEquals(validateLcaCalculationEvidence(evidence, scope.manifest_sha256).ok, false);
-  },
-);
-
-Deno.test(
   'new computation requires server compatibility independently of numerical eligibility',
   () => {
     for (const fingerprint of ['opaque-first-implementation', 'unrelated-next-implementation']) {
@@ -929,125 +851,5 @@ Deno.test(
         );
       }
     }
-  },
-);
-
-Deno.test(
-  'calculation evidence rejects fatal unsupported_direction and invalid coverage while allowing normal unmatched flows',
-  async () => {
-    assertEquals(
-      rejectFatalLciaCoverageGaps({
-        matched: 25,
-        unmatched: 0,
-        invalid: 0,
-        unsupported_direction: 0,
-      }),
-      null,
-    );
-    assertEquals(
-      rejectFatalLciaCoverageGaps({
-        matched: 20,
-        unmatched: 5,
-        invalid: 0,
-        unsupported_direction: 0,
-      }),
-      null,
-    );
-    assertEquals(
-      rejectFatalLciaCoverageGaps({
-        matched: 20,
-        unmatched: 0,
-        invalid: 0,
-        unsupported_direction: 1,
-      }),
-      'lcia_factor_coverage_unsupported_direction',
-    );
-    assertEquals(
-      rejectFatalLciaCoverageGaps({
-        matched: 20,
-        unmatched: 0,
-        invalid: 2,
-        unsupported_direction: 0,
-      }),
-      'lcia_factor_coverage_invalid_amount',
-    );
-    assertEquals(
-      rejectFatalLciaCoverageGaps({
-        matched: 20,
-        unmatched: 3,
-        invalid: 2,
-        unsupported_direction: 1,
-      }),
-      'lcia_factor_coverage_unsupported_direction',
-    );
-
-    const scope = await buildPublicPlusOwnerDraftScopeBinding('user-1');
-
-    // Normal unmatched (e.g., N2 without CF in a method) remains admitted.
-    const normalUnmatched = buildCalculationEvidenceV2(scope.manifest_sha256);
-    assertEquals(
-      await validateCalculationEvidenceForDataScope(
-        'public_plus_owner_draft',
-        'user-1',
-        normalUnmatched,
-      ),
-      { ok: true, evidence: normalUnmatched },
-    );
-
-    // Fatal unsupported_direction > 0 must be rejected even when structurally well-formed.
-    const withUnsupportedDirection = buildCalculationEvidenceV2(scope.manifest_sha256);
-    withUnsupportedDirection.lcia_factor_coverage.counts = {
-      matched: 200,
-      unmatched: 25,
-      invalid: 0,
-      unsupported_direction: 25,
-    };
-    withUnsupportedDirection.lcia_factor_coverage.by_method.forEach((method) => {
-      method.counts = { matched: 8, unmatched: 1, invalid: 0, unsupported_direction: 1 };
-    });
-    withUnsupportedDirection.lcia_factor_coverage.uncharacterized_evidence!.record_count = 50;
-    assertEquals(validateLcaCalculationEvidence(withUnsupportedDirection, scope.manifest_sha256), {
-      ok: false,
-      error: 'lcia_factor_coverage_unsupported_direction',
-    });
-    assertEquals(
-      await validateCalculationEvidenceForDataScope(
-        'public_plus_owner_draft',
-        'user-1',
-        withUnsupportedDirection,
-      ),
-      { ok: false, error: 'lcia_factor_coverage_unsupported_direction' },
-    );
-
-    // Fatal invalid > 0 (e.g., non-finite or missing elementary amount) must also be rejected.
-    const withInvalidAmount = buildCalculationEvidenceV2(scope.manifest_sha256);
-    withInvalidAmount.lcia_factor_coverage.schema_version = 'lcia.method_factor_coverage.matrix.v2';
-    withInvalidAmount.lcia_factor_coverage.counts = {
-      matched: 200,
-      unmatched: 25,
-      invalid: 25,
-      unsupported_direction: 0,
-    };
-    withInvalidAmount.lcia_factor_coverage.by_method.forEach((method) => {
-      method.counts = { matched: 8, unmatched: 1, invalid: 1, unsupported_direction: 0 };
-    });
-    withInvalidAmount.lcia_factor_coverage.uncharacterized_evidence = {
-      artifact_url: 's3://private/release-evidence.json.zst',
-      artifact_format: 'lcia-coverage-replay-snapshot:v1',
-      artifact_sha256: 'e'.repeat(64),
-      record_count: 50,
-    };
-    assertEquals(validateLcaCalculationEvidence(withInvalidAmount, scope.manifest_sha256), {
-      ok: false,
-      error: 'lcia_factor_coverage_invalid_amount',
-    });
-    assertEquals(
-      await validateCalculationEvidenceForDataScope(
-        'public_plus_owner_draft',
-        'user-1',
-        withInvalidAmount,
-      ),
-      { ok: false, error: 'lcia_factor_coverage_invalid_amount' },
-    );
   },
 );

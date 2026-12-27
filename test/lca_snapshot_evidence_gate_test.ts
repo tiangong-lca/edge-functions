@@ -20,6 +20,14 @@ Deno.test('every LCA read path wires the shared evidence gate into both branches
       text.includes('verifySnapshotEvidenceForNewCalculation(supabaseClient'),
       `${path} must gate an explicit snapshot`,
     );
+    assert(
+      text.includes('validateCalculationEvidenceForDataScope('),
+      `${path} must validate the snapshot index against the actor's data scope`,
+    );
+    assert(
+      text.includes('buildLcaCalculationEvidenceBinding(validation.evidence)'),
+      `${path} must bind the normalized calculation evidence`,
+    );
     assertFalse(
       text.includes('fetchSnapshotArtifactMeta(explicit)'),
       `${path} must not look up an explicit snapshot without gating its evidence`,

@@ -37,9 +37,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-26
-lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
-lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-27
+lastReviewedCommit: 60d2ff45a9f419b5f327ae1ccc9352c4b728cb52
+lastReviewedNote: 'Edge #683 reviewed v2 snapshot evidence, actor isolation, static LCIA source integrity and historical reads. Routing and ownership are unchanged.'
 related:
   - ../../AGENTS.md
   - ../../.docpact/config.yaml
@@ -307,7 +307,11 @@ Shared scope logic lives in:
 
 The public `scope` field on solve, result-query, and contribution-path requests selects a database snapshot family; it is not a deployment-environment label or an arbitrary cache namespace. Edge defaults an omitted or blank value to `full_library`, accepts `data_product` as the only alternate value, rejects every other value before snapshot lookup or enqueue, and carries the same canonical value through candidate lookup, request hashing, cached-job enqueue, and snapshot-build enqueue.
 
-The named `public_plus_owner_draft` calculation scope is a distinct versioned snapshot family. Edge freezes the authenticated actor and exact public-state-100 plus owner-state-0 predicate in a manifest and SHA-256. `team_id` and `review_id` remain collaboration workflow metadata and do not remove an actor-owned state-zero process or flow from the v2 scope; the legacy v1 manifest retains its original null-team/null-review meaning through a different manifest hash. That scope manifest applies only to processes and flows. LCIA method/factor truth is bound separately to the reviewed frontend static-cache manifest: Edge embeds the exact manifest bytes, raw SHA-256, path, and release hashes, but never accepts a client URL, path, or hash; the worker resolves the base URL from trusted configuration. Worker execution must independently enforce request/snapshot v2 and return exact `lca.calculation_evidence.v2` with all four source hashes and a non-empty 25-row `exchange_method_pair` coverage matrix. Every method identity and artifact locator must match the reviewed manifest, every row must have the same pair cardinality, aggregate counts must equal the row sums, and v2 gap-artifact record counts must equal all unmatched, invalid, and unsupported-direction pairs. Solve, query, and contribution-path routes reject v1 database/union evidence, missing evidence, and any source, identity, cardinality, count, status, or artifact drift before returning numeric values. `validateLcaCalculationEvidence` / `rejectFatalLciaCoverageGaps` also separates fatal LCIA factor-coverage gaps (`unsupported_direction > 0` → `lcia_factor_coverage_unsupported_direction`; `invalid > 0` → `lcia_factor_coverage_invalid_amount`) from normal uncharacterized elementary flows (`unmatched > 0` with `unsupported_direction === 0` and `invalid === 0`), blocking fatal gaps while keeping `lcia.method_factor_coverage.contract.v3` wire-compatible. Missing characterization factors are never represented as complete zero impact; raw private-storage gap URLs remain immutable evidence locators rather than browser download links.
+The `public_plus_owner_draft` manifest binds process and flow visibility to the authenticated actor. It admits public state 100 and the actor's own state 0 drafts regardless of `team_id` or `review_id`. The v2 predicate has a different SHA-256 from the v1 predicate that required both collaboration fields to be null.
+
+For this scope, the snapshot build payload and returned `calculation_contract` carry `scope_manifest`, `scope_manifest_sha256` and a separate `lcia_method_factor_source` request (`lca.method_factor_source.request.v2`). Edge supplies the reviewed static bundle manifest, path and SHA-256. Worker resolves the base URL from trusted configuration. Clients cannot override the source. Only `queued` and `in_progress` builds are pollable.
+
+Solve, result query and contribution path validate `lca.calculation_evidence.v2` from the snapshot index before using it. The normalized evidence and job binding contain only `schema_version`, `scope_manifest_sha256` and `lcia_method_factor_source`. The hash must match the caller's manifest. The source must match `lca.method_factor_source.snapshot.v2` and the pinned bundle path, digest, version, four release hashes and method count. Edge discards the retired top-level coverage field on older v2 records. Missing or v1 evidence, other unexpected fields and mismatched bindings fail closed.
 
 ### Public numerical Process eligibility
 
@@ -433,15 +437,13 @@ The live parser admits explicit Hybrid V3 and rejects scope fields on legacy wir
 
 LCIA request V2 requires the same signed `allowedBrandCodes`; it calls only `api.portal_get_published_lcia_values_v2`. Browser fields and numeric page V1 stay unchanged. Cache identity includes the exact signed bytes, and a cached numeric payload never skips the current database visibility/publication check. Every read obtains current DB results, including a revocation before the former 60-second cache boundary. No provider credentials, endpoint, HMAC path or ordinary actor route changes. Local checks do not activate any hosted function.
 
-LCIA replay coverage (Worker #320 / Edge #480): new build requests use coverage contract v3 (`snapshot_replay`) and a v3 request identity. Consumers accept matrix v2 only with `lcia-coverage-replay-snapshot:v1`, retaining all source, identity, count and scope checks; matrix v1 still requires legacy JSONL v2. A replay locator identifies private snapshot metadata, never a browser download. Snapshot enqueue accepts only `queued`/`in_progress` as pollable; Database failure/blockage and unexpected modes terminate polling. Deploy compatible consumers and Worker before admitting v3 requests.
-
 Independent calculation exports (Edge #483 / Worker #320) use `request_calculation_export` and `get_calculation_export` on `app_lca_release_commands`. Both recheck the actor-authorized completed package and call the service-only Database export facade with server-authenticated actor identity. Omitted format selects Parquet. Read mode never enqueues. Completed results must match package/job/format/Bundle/manifest bindings and bounded role/name/media/size/count tuples; sign at most 20 members plus the manifest per request. CSV members are independently gzipped, audit members reuse exact canonical paths, and response metadata removes raw locators. Failed/cancelled/blocked export states remain terminal and never change numerical readiness.
 
 ## Calculation identity and snapshot reuse
 
 The Worker owns calculation descriptor bytes and their SHA-256 identity. Database #873 stores the immutable descriptor, activates an identity only through a service-only compare-and-set operation, and projects `calculationCurrent` on `svc_lca_snapshot_candidates`. Edge requires the literal boolean `true` before returning a snapshot to a new solve, result-query or contribution request, including explicit IDs and automatic lookup. A missing projection is incompatible; deploy Database #873 before this consumer.
 
-Edge does not interpret descriptor fields or maintain an LCIA algorithm version. The existing numerical input eligibility and actor checks remain separate. Changing default-factor selection requires a new Worker descriptor and explicit activation, not another Edge constant or scanner migration. Historical artifact/package reads remain independent of new-computation admission. Exchange location and factor coverage do not participate in this compatibility decision.
+Edge does not interpret descriptor fields or maintain an LCIA algorithm version. The existing numerical input eligibility and actor checks remain separate. Changing default-factor selection requires a new Worker descriptor and explicit activation, not another Edge constant or scanner migration. Historical artifact/package reads remain independent of new-computation admission. Exchange location does not participate in this compatibility decision.
 
 ## Frozen LCIA result metadata
 
