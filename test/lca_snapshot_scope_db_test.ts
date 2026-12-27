@@ -102,16 +102,24 @@ Deno.test(
 );
 
 Deno.test(
-  'verifySnapshotMatchesDataScope rejects old broad and foreign-actor snapshots',
+  'verifySnapshotMatchesDataScope rejects broad, foreign or inconsistently bound snapshots',
   async () => {
     const broad = await buildSnapshotProcessFilter('current_user', 'user-1');
     const foreignActor = await buildSnapshotProcessFilter('public_plus_owner_draft', 'user-2');
-    const supersededCombinedScope = {
-      ...(await buildSnapshotProcessFilter('public_plus_owner_draft', 'user-1')),
-      scope_manifest_sha256: '348b347f1bc962707aa69010b1e8e2e9f1cdfbc9eff2ca075d4bb625a4309f7d',
-    };
+    const expected = await buildSnapshotProcessFilter('public_plus_owner_draft', 'user-1');
 
-    for (const processFilter of [broad, foreignActor, supersededCombinedScope, null]) {
+    for (const processFilter of [
+      broad,
+      foreignActor,
+      { ...expected, scope_manifest: foreignActor.scope_manifest },
+      { ...expected, scope_manifest_sha256: foreignActor.scope_manifest_sha256 },
+      { ...expected, scope_manifest_sha256: undefined },
+      {
+        ...expected,
+        scope_manifest_sha256: '348b347f1bc962707aa69010b1e8e2e9f1cdfbc9eff2ca075d4bb625a4309f7d',
+      },
+      null,
+    ]) {
       const state: MockState = {
         row: processFilter ? { process_filter: processFilter } : null,
         error: null,

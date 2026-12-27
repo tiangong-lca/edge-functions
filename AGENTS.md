@@ -41,9 +41,9 @@ checkPaths:
   - scripts/docpact
   - scripts/docpact-gate.sh
   - scripts/install-git-hooks.sh
-lastReviewedAt: 2026-12-26
-lastReviewedCommit: 9305a25b0fb2a15ce4f250f3da3870c371f243b0
-lastReviewedNote: 'Edge #677 reviewed Supabase CLI 3.6.0 and Edge Runtime 1.81.0 source blobs (preserving Deno 2.1.4, standalone TypeScript 5.6.2, Postgres 17.12.0.006, and all historical fixtures byte-for-byte). Live stack proof remains a hosted requirement.'
+lastReviewedAt: 2026-12-27
+lastReviewedCommit: 60d2ff45a9f419b5f327ae1ccc9352c4b728cb52
+lastReviewedNote: 'Edge #683 reviewed v2 snapshot evidence, actor isolation, static LCIA source integrity and historical reads. Routing and ownership are unchanged.'
 related:
   - .docpact/config.yaml
   - docs/agents/repo-validation.md

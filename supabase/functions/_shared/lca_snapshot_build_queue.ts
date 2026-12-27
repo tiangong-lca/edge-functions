@@ -4,17 +4,14 @@ import type { LcaSnapshotScope } from './lca_snapshot_capabilities.ts';
 
 import {
   buildLcaMethodFactorSourceContract,
-  buildLciaFactorCoverageContract,
   buildSnapshotBuildPayloadFields,
   buildSnapshotProcessFilter,
   buildSnapshotNumericalPolicyFields,
-  NUMERICAL_SNAPSHOT_POLICY_VERSION,
   rejectNonNumericalSnapshotProcessFilter,
   type LcaDataScope,
   type LcaMethodFactorSourceContract,
   type LcaScopeManifest,
   type LcaSnapshotRequestRoot,
-  type LciaFactorCoverageContract,
   type SnapshotProcessFilter,
 } from './lca_snapshot_scope.ts';
 import { isWorkerJobsCutoverEnabled } from './worker_jobs_cutover.ts';
@@ -35,7 +32,6 @@ export type LcaSnapshotCalculationContract = {
   scope_manifest: LcaScopeManifest | null;
   scope_manifest_sha256: string | null;
   lcia_method_factor_source: LcaMethodFactorSourceContract | null;
-  lcia_factor_coverage_contract: LciaFactorCoverageContract | null;
 };
 
 const SNAPSHOT_BUILD_REQUEST_VERSION = 'lca_snapshot_build_v1';
@@ -168,7 +164,6 @@ function buildCalculationContract(
     scope_manifest: processFilter.scope_manifest ?? null,
     scope_manifest_sha256: processFilter.scope_manifest_sha256 ?? null,
     lcia_method_factor_source: isVersionedScope ? buildLcaMethodFactorSourceContract() : null,
-    lcia_factor_coverage_contract: isVersionedScope ? buildLciaFactorCoverageContract() : null,
   };
 }
 
