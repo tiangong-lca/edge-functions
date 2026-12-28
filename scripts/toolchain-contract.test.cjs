@@ -42,9 +42,7 @@ const workflowSources = fs
 const allowedActions = new Set([
   'actions/upload-artifact',
   'actions/checkout',
-  'actions/cache',
   'denoland/setup-deno',
-  'dtolnay/rust-toolchain',
   'pnpm/setup',
 ]);
 
