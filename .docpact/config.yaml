@@ -1,7 +1,7 @@
 version: 1
 layout: repo
-lastReviewedAt: '2026-12-28'
-lastReviewedCommit: '97a34eac09ae5b56048c039cec507902d5d9daaf'
+lastReviewedAt: "2026-12-30"
+lastReviewedCommit: "b05b7fa6053304e136622503a854b4fd87a57c3e"
 lastReviewedNote: 'Edge #683 reviewed v2 snapshot evidence, actor isolation, static LCIA source integrity and historical reads. Routing and ownership are unchanged.'
 
 # Keep deterministic governance facts here.
